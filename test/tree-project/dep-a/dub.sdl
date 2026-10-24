@@ -1,0 +1,4 @@
+name "dep-a"
+version "1.0.0"
+targetType "library"
+dependency "dep-b" path="../dep-b"
