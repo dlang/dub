@@ -2762,8 +2762,11 @@ class DustmiteCommand : PackageBuildCommand {
 		int m_linkerStatusCode = int.min;
 		int m_programStatusCode = int.min;
 		string m_compilerRegex;
+		string m_compilerText;
 		string m_linkerRegex;
+		string m_linkerText;
 		string m_programRegex;
+		string m_programText;
 		string m_testPackage;
 		bool m_noRedirect;
 		string m_strategy;
@@ -2783,17 +2786,20 @@ class DustmiteCommand : PackageBuildCommand {
 			"",
 			"It will create a copy of all involved packages and run dustmite on this copy, leaving a reduced test case.",
 			"",
-			"Determining the desired error condition is done by checking the compiler/linker status code, as well as their output (stdout and stderr combined). If --program-status or --program-regex is given and the generated binary is an executable, it will be executed and its output will also be incorporated into the final decision."
+			"Determining the desired error condition is done by checking the compiler/linker status code, as well as their output (stdout and stderr combined). If --program-status, --program-text, or --program-regex is given and the generated binary is an executable, it will be executed and its output will also be incorporated into the final decision."
 		];
 	}
 
 	override void prepare(scope CommandArgs args)
 	{
 		args.getopt("compiler-status", &m_compilerStatusCode, ["The expected status code of the compiler run"]);
+		args.getopt("compiler-text", &m_compilerText, ["A literal substring to match in the compiler output"]);
 		args.getopt("compiler-regex", &m_compilerRegex, ["A regular expression used to match against the compiler output"]);
 		args.getopt("linker-status", &m_linkerStatusCode, ["The expected status code of the linker run"]);
+		args.getopt("linker-text", &m_linkerText, ["A literal substring to match in the linker output"]);
 		args.getopt("linker-regex", &m_linkerRegex, ["A regular expression used to match against the linker output"]);
 		args.getopt("program-status", &m_programStatusCode, ["The expected status code of the built executable"]);
+		args.getopt("program-text", &m_programText, ["A literal substring to match in the program output"]);
 		args.getopt("program-regex", &m_programRegex, ["A regular expression used to match against the program output"]);
 		args.getopt("test-package", &m_testPackage, ["Perform a test run - usually only used internally"]);
 		args.getopt("combined", &this.baseSettings.combined, ["Builds multiple packages with one compiler run"]);
@@ -2804,8 +2810,16 @@ class DustmiteCommand : PackageBuildCommand {
 		args.getopt("timeout", &m_timeout, ["Timeout for each oracle invocation in seconds"]);
 		super.prepare(args);
 
-		// speed up loading when in test mode
 		if (m_testPackage.length) {
+			// Keep the search text out of the tested program's environment.
+			static string takeFilter(string option, string variable) {
+				auto value = option.length ? option : environment.get(variable);
+				environment.remove(variable);
+				return value;
+			}
+			m_compilerText = takeFilter(m_compilerText, "DUB_DUSTMITE_COMPILER_TEXT");
+			m_linkerText = takeFilter(m_linkerText, "DUB_DUSTMITE_LINKER_TEXT");
+			m_programText = takeFilter(m_programText, "DUB_DUSTMITE_PROGRAM_TEXT");
 			m_nodeps = true;
 		}
 	}
@@ -2829,14 +2843,19 @@ class DustmiteCommand : PackageBuildCommand {
 			GeneratorSettings gensettings = this.baseSettings;
 			if (!gensettings.config.length)
 				gensettings.config = m_defaultConfig;
-			gensettings.run = m_programStatusCode != int.min || m_programRegex.length;
+			gensettings.run = m_programStatusCode != int.min || m_programRegex.length || m_programText.length;
 			gensettings.runArgs = app_args;
 			gensettings.force = true;
-			gensettings.compileCallback = check(m_compilerStatusCode, m_compilerRegex);
-			gensettings.linkCallback = check(m_linkerStatusCode, m_linkerRegex);
-			gensettings.runCallback = check(m_programStatusCode, m_programRegex);
-			try dub.generateProject("build", gensettings);
-			catch (DustmiteMismatchException) {
+			gensettings.compileCallback = check(m_compilerStatusCode, m_compilerRegex, m_compilerText);
+			gensettings.linkCallback = check(m_linkerStatusCode, m_linkerRegex, m_linkerText);
+			gensettings.runCallback = check(m_programStatusCode, m_programRegex, m_programText);
+			try {
+				dub.generateProject("build", gensettings);
+				// A matching text filter exits through DustmiteMatchException.
+				// A skipped stage (e.g. no separate linker) supplied no match.
+				if (m_compilerText.length || m_linkerText.length || m_programText.length)
+					throw new DustmiteMismatchException;
+			} catch (DustmiteMismatchException) {
 				logInfoNoTag("Dustmite test doesn't match.");
 				return 3;
 			}
@@ -2955,13 +2974,19 @@ class DustmiteCommand : PackageBuildCommand {
 			if (m_trace) extraArgs ~= "--trace";
 
 			const cmd = "dustmite" ~ extraArgs ~ [path.toNativeString(), testcmd.data];
-			auto dmpid = spawnProcess(cmd);
+			// DustMite runs the tester through a shell. Pass literal text verbatim,
+			// including quotes, newlines and environment-variable references.
+			auto dmpid = spawnProcess(cmd, [
+				"DUB_DUSTMITE_COMPILER_TEXT": m_compilerText,
+				"DUB_DUSTMITE_LINKER_TEXT": m_linkerText,
+				"DUB_DUSTMITE_PROGRAM_TEXT": m_programText,
+			]);
 			return dmpid.wait();
 		}
 		return 0;
 	}
 
-	void delegate(int, string) check(int code_match, string regex_match)
+	void delegate(int, string) check(int code_match, string regex_match, string text_match = null)
 	{
 		return (code, output) {
 			import std.encoding;
@@ -2974,14 +2999,19 @@ class DustmiteCommand : PackageBuildCommand {
 				throw new DustmiteMismatchException;
 			}
 
+			if (text_match.length && !output.sanitize.canFind(text_match)) {
+				logInfo("Output does not contain literal text %s", text_match);
+				throw new DustmiteMismatchException;
+			}
+
 			if (regex_match.length > 0 && !match(output.sanitize, regex_match)) {
 				logInfo("Output doesn't match regex:");
 				logInfo("%s", output);
 				throw new DustmiteMismatchException;
 			}
 
-			if (code != 0 && code_match != int.min || regex_match.length > 0) {
-				logInfo("Tool failed, but matched either exit code or output - counting as match.");
+			if (code != 0 && code_match != int.min || regex_match.length > 0 || text_match.length) {
+				logInfo("Tool matched the requested exit code or output.");
 				throw new DustmiteMatchException;
 			}
 		};
