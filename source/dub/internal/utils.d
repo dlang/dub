@@ -662,98 +662,154 @@ string determineModuleName(BuildSettings settings, NativePath file, NativePath b
 }
 
 /**
- * Search for module keyword in D Code
- * A primitive parser to skip comments and whitespace to get
- * the module's name from the module declaration.
+ * Reads a module declaration at the beginning of D source.
+ * Returns the qualified name, or null if no declaration is found.
  */
 string getModuleNameFromContent(string content) {
-	import std.ascii: isAlpha, isAlphaNum, isWhite;
-	import std.algorithm: among;
-	import core.exception: RangeError;
+	import std.ascii : isAlpha, isDigit, isWhite;
+	import std.algorithm : find, findSkip, skipOver, startsWith;
+	import std.string : indexOf;
 
-	enum keyword = "module";
-
-	size_t i = 0;
-	size_t startIndex = 0, endIndex = 0;
-	auto foundKeyword = false;
-
-	auto ch() {
-		return content[i];
+	static bool endOfLine(dchar c) {
+		return c == '\r' || c == '\n' || c == '\u2028' || c == '\u2029';
 	}
 
-	static bool isIdentChar(in char c) {
-		return !isWhite(c) && c != '/' && c != ';';
+	static bool identifierStart(dchar c) {
+		return isAlpha(c) || c == '_' || (c >= 0x80 && !endOfLine(c));
 	}
 
-	try {
-		while(i < content.length) {
-			if(!foundKeyword && ch == keyword[0] && content[i .. i + keyword.length] == keyword) {
-				// -1 because the end of the loop will advance by 1
-				i += keyword.length - 1;
-				foundKeyword = true;
-			}
-			else if(ch == '/') {
-				++i;
-				// line comment?
-				if(ch == '/') {
-					while(ch != '\n')
-						++i;
-				}
-				// block comment?
-				else if(ch == '*') {
-					++i;
-					while(ch != '*' || content[i + 1] != '/')
-						++i;
-					++i; // skip over closing '/'
-				}
-				// nested comment?
-				else if(ch == '+') {
-					++i;
-
-					size_t level = 1;
-
-					while(level > 0) {
-						if(ch == '/') {
-							++i;
-							if(ch == '+') {
-								++i;
-								++level;
-							}
-						}
-						if(ch == '+') {
-							++i;
-							if(ch == '/') {
-								--level;
-							} else continue;
-						}
-						++i;
-					}
-				}
-			}
-			else if(isIdentChar(ch) && foundKeyword) {
-				if(startIndex == 0)
-					startIndex = i;
-				++i; // skip the first char of the name
-				while(isIdentChar(ch)) {
-					++i;
-				}
-				// when we get here, either we're at the end of the module's identifier,
-				// or there are comments afterwards
-				if(endIndex == 0) {
-					endIndex = i;
-				}
-				if(!isIdentChar(ch))
-					return content[startIndex .. endIndex];
-				else continue;
-			} else if(!isIdentChar(ch) && foundKeyword && startIndex != 0) {
-				return content[startIndex .. endIndex];
-			}
-			++i;
+	// The opening delimiter has already been consumed.
+	void skipNested(string open, string close) {
+		size_t depth = 1;
+		while (depth && content.length) {
+			if (content.skipOver(open)) ++depth;
+			else if (content.skipOver(close)) --depth;
+			else content.popFront();
 		}
-		return "";
-	} catch(RangeError) {
-		return "";
 	}
+
+	// q"..." uses paired brackets, a heredoc identifier, or a single delimiter.
+	bool skipDelimitedString() {
+		import std.uni : unicode;
+		if (!content.length) return false;
+		auto rest = content;
+		dchar delimiter = content.front;
+		content.popFront();
+		auto bracket = "([{<".indexOf(delimiter);
+		if (bracket >= 0) {
+			skipNested(rest[0 .. 1], ")]}>"[bracket .. bracket + 1]);
+		} else if (delimiter == '_' || delimiter in unicode.XID_Start) {
+			content = content.find!endOfLine;
+			auto terminator = rest[0 .. $ - content.length] ~ '"';
+			while (content.length) {
+				content.popFront();
+				if (content.skipOver(terminator)) return true;
+				content = content.find!endOfLine;
+			}
+			return false;
+		} else {
+			content = content.find(delimiter);
+			if (!content.length) return false;
+			content.popFront();
+		}
+		return content.skipOver("\"");
+	}
+
+	// Consume a single token so parentheses and keywords inside attribute
+	// arguments (including comments and literals) do not end the header.
+	string nextToken() {
+		while (content.length) {
+			auto start = content;
+			dchar c = content.front;
+			content.popFront();
+			if (isWhite(c) || endOfLine(c)) continue;
+			if (start.startsWith("//") || c == '#') {
+				content = content.find!endOfLine;
+				continue;
+			}
+			if (c == '/' && content.skipOver("*")) {
+				if (!content.findSkip("*/")) return null;
+				continue;
+			}
+			if (c == '/' && content.skipOver("+")) {
+				skipNested("/+", "+/");
+				continue;
+			}
+
+			if (c == 'q' && content.skipOver("{")) {
+				size_t depth = 1;
+				while (depth) {
+					auto token = nextToken();
+					if (!token.length) return null;
+					if (token == "{") ++depth;
+					if (token == "}") --depth;
+				}
+			} else if (c == 'q' && content.skipOver("\"")) {
+				if (!skipDelimitedString()) return null;
+			} else if (c == '"' || c == '\'' || c == '`' || (c == 'r' && content.startsWith("\""))) {
+				bool raw = c == '`' || c == 'r';
+				if (c == 'r') {
+					c = '"';
+					content = content[1 .. $];
+				}
+				while (content.length) {
+					char ch = content[0];
+					content = content[1 .. $];
+					if (ch == c) break;
+					if (!raw && ch == '\\' && content.length) content = content[1 .. $];
+				}
+			} else if (identifierStart(c) || isDigit(c)) {
+				while (content.length && (identifierStart(content.front) || isDigit(content.front)))
+					content.popFront();
+			}
+			return start[0 .. $ - content.length];
+		}
+		return null;
+	}
+
+	content.skipOver("\xEF\xBB\xBF");
+	auto token = nextToken();
+	if (token == "deprecated" || token == "@") {
+		size_t depth;
+		while (token.length && (depth || token != "module")) {
+			if (!depth && (token == ";" || token == "{")) return null;
+			if (token == "(") ++depth;
+			if (token == ")" && depth) --depth;
+			token = nextToken();
+		}
+	}
+	if (token != "module") return null;
+
+	auto name = appender!string;
+	for (;;) {
+		token = nextToken();
+		if (!token.length || !identifierStart(token[0])) return null;
+		name.put(token);
+		token = nextToken();
+		if (token != ".") break;
+		name.put('.');
+	}
+	// A module edition, when present, follows the name.
+	if (token.length && isDigit(token[0])) token = nextToken();
+	return token == ";" ? name.data : null;
+}
+
+unittest {
+	assert(getModuleNameFromContent("module outer . inner;") == "outer.inner");
+	assert(getModuleNameFromContent("module outer/+ split +/.inner;") == "outer.inner");
+	assert(getModuleNameFromContent(q{deprecated("use module imaginary; instead") module outer.inner;}) == "outer.inner");
+	assert(getModuleNameFromContent(q{enum description = "module imaginary;";}) is null);
+	assert(getModuleNameFromContent(q{@(")") module outer.inner;}) == "outer.inner");
+	assert(getModuleNameFromContent("/+ café /+ λ +/ +/ module outer.inner;") == "outer.inner");
+	assert(getModuleNameFromContent("// module fake;\u2028module outer.inner;") == "outer.inner");
+	assert(getModuleNameFromContent("module outer.") is null);
+	assert(getModuleNameFromContent("moduleName = 1;") is null);
+	assert(getModuleNameFromContent(q{deprecated(q"[a " ) [b] ]") module foo;}) == "foo");
+	assert(getModuleNameFromContent(q{deprecated(q{ "module bad;" }) module foo;}) == "foo");
+	assert(getModuleNameFromContent("deprecated(q\"END\n) module bad;\nEND\") module foo;") == "foo");
+	assert(getModuleNameFromContent("@(q\"℘\nembedded ℘ is text\n℘\") module declared;") == "declared");
+	assert(getModuleNameFromContent("@(q\"-))) ;-\") module declared;") == "declared");
+	assert(getModuleNameFromContent("\uFEFF#!dmd -run\n#line 2 \"module fake;\"\nmodule foo;") == "foo");
 }
 
 unittest {
