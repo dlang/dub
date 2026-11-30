@@ -1,0 +1,8 @@
+Match literal output in dub dustmite
+
+$(TT --compiler-text), $(TT --linker-text), and $(TT --program-text) match
+a case-sensitive substring in the corresponding output. For example,
+$(TT --program-text=a.b) runs the executable and searches for a literal dot.
+
+As with a regex filter, a matching output filter ends the test at that stage.
+For example, a compiler text match ends the test before the program runs.
