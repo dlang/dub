@@ -718,6 +718,17 @@ string getModuleNameFromContent(string content) {
 	// Consume a single token so parentheses and keywords inside attribute
 	// arguments (including comments and literals) do not end the header.
 	string nextToken() {
+		bool skipBalancedTokens(string open, string close) {
+			size_t depth = 1;
+			while (depth) {
+				auto token = nextToken();
+				if (!token.length) return false;
+				if (token == open) ++depth;
+				if (token == close) --depth;
+			}
+			return true;
+		}
+
 		while (content.length) {
 			auto start = content;
 			dchar c = content.front;
@@ -736,26 +747,25 @@ string getModuleNameFromContent(string content) {
 				continue;
 			}
 
-			if (c == 'q' && content.skipOver("{")) {
-				size_t depth = 1;
-				while (depth) {
-					auto token = nextToken();
-					if (!token.length) return null;
-					if (token == "{") ++depth;
-					if (token == "}") --depth;
-				}
+			bool interpolated = c == 'i' && (content.startsWith("\"") || content.startsWith("`"));
+			if ((c == 'q' && content.skipOver("{")) || (c == 'i' && content.skipOver("q{"))) {
+				if (!skipBalancedTokens("{", "}")) return null;
 			} else if (c == 'q' && content.skipOver("\"")) {
 				if (!skipDelimitedString()) return null;
-			} else if (c == '"' || c == '\'' || c == '`' || (c == 'r' && content.startsWith("\""))) {
+			} else if (interpolated || c == '"' || c == '\'' || c == '`' || (c == 'r' && content.startsWith("\""))) {
 				bool raw = c == '`' || c == 'r';
-				if (c == 'r') {
-					c = '"';
+				if (interpolated || c == 'r') {
+					c = content[0];
+					raw = raw || c == '`';
 					content = content[1 .. $];
 				}
 				while (content.length) {
 					char ch = content[0];
 					content = content[1 .. $];
 					if (ch == c) break;
+					if (interpolated && ch == '$' && content.skipOver("(")) {
+						if (!skipBalancedTokens("(", ")")) return null;
+					}
 					if (!raw && ch == '\\' && content.length) content = content[1 .. $];
 				}
 			} else if (identifierStart(c) || isDigit(c)) {
@@ -800,6 +810,10 @@ unittest {
 	assert(getModuleNameFromContent(q{deprecated("use module imaginary; instead") module outer.inner;}) == "outer.inner");
 	assert(getModuleNameFromContent(q{enum description = "module imaginary;";}) is null);
 	assert(getModuleNameFromContent(q{@(")") module outer.inner;}) == "outer.inner");
+	assert(getModuleNameFromContent(`@(__traits(compiles, i"$( "))) ;" )")) module declared;`) == "declared");
+	assert(getModuleNameFromContent("@(i`$( (`))) ;` /+ ) +/) )`) module declared;") == "declared");
+	assert(getModuleNameFromContent(`@(iq{ ) ; $(i"$(1)") }) module declared;`) == "declared");
+	assert(getModuleNameFromContent(`@(i"\$(literal") module declared;`) == "declared");
 	assert(getModuleNameFromContent("/+ café /+ λ +/ +/ module outer.inner;") == "outer.inner");
 	assert(getModuleNameFromContent("// module fake;\u2028module outer.inner;") == "outer.inner");
 	assert(getModuleNameFromContent("module outer.") is null);
