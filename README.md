@@ -43,6 +43,10 @@ Moritz Maxeiner has created a PKGBUILD file for GIT master: <https://aur.archlin
 
 Jordi Sayol maintains a DEB package as part of his [D APT repository](http://d-apt.sourceforge.net). Run `sudo apt-get install dub` to install.
 
+### openSUSE
+
+DUB is available in the official openSUSE repositories. Run `sudo zypper install dub` to install.
+
 ### OS X
 
 Chris Molozian has added DUB to [Homebrew](http://mxcl.github.io/homebrew/). Use `brew install dub` to install the stable version, optionally adding `--HEAD`/`--devel` to install the latest git master or development release respectively.
