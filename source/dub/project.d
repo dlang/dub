@@ -355,6 +355,8 @@ class Project {
 			}
 		}
 
+		const runnerCode = custommodname.length ?
+			format("static import dubCustomRunner = %s;", custommodname) : DefaultTestRunnerCode;
 		NativePath mainfile;
 		if (settings.tempBuild)
 			mainfile = getTempFile("dub_test_root", ".d");
@@ -362,7 +364,7 @@ class Project {
 			import dub.generators.build : computeBuildName;
 			mainfile = packageCache(settings.cache, this.rootPackage) ~
 				format("code/%s/dub_test_root.d",
-					computeBuildName(config, settings, import_modules));
+					computeBuildName(config, settings, import_modules, [TestRunnerTemplate, runnerCode]));
 		}
 
 		auto escapedMainFile = mainfile.toNativeString().replace("$", "$$");
@@ -376,10 +378,15 @@ class Project {
 		if (generate_main && (settings.force || !existsFile(mainfile))) {
 		    ensureDirectory(mainfile.parentPath);
 
-			const runnerCode = custommodname.length ?
-				format("import %s;", custommodname) : DefaultTestRunnerCode;
+			// Use aliases so each tuple entry refers unambiguously to its module.
+			string[] imports, aliases;
+			foreach (i, mod; import_modules) {
+				auto name = format("dubModule%s", i);
+				imports ~= format("static import %s = %s;", name, mod);
+				aliases ~= name;
+			}
 			const content = TestRunnerTemplate.format(
-				import_modules, import_modules, runnerCode);
+				imports, aliases, runnerCode);
 			writeFile(mainfile, content);
 		}
 
@@ -2147,8 +2154,8 @@ module dub_test_root;
 
 import std.typetuple;
 
-%-(static import %s;
-%);
+%-(%s
+%)
 
 alias allModules = TypeTuple!(
     %-(%s, %)

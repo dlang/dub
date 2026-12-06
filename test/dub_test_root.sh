@@ -18,6 +18,13 @@ trap cleanup EXIT
 echo 'name "foo"' > dub.sdl
 
 mkdir -p source
-echo 'import dub_test_root : allModules;' > source/foo.d
+cat > source/foo.d <<'EOF'
+import dub_test_root : allModules;
+import std.meta : staticIndexOf;
+static import target = allModules;
+
+static assert(staticIndexOf!(target, allModules) >= 0);
+EOF
+echo 'module allModules;' > source/allModules.d
 
 $DUB test --build-mode=singleFile
