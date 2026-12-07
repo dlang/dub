@@ -332,10 +332,9 @@ class Project {
 		string[] import_modules;
 		if (settings.single)
 			lbuildsettings.importPaths ~= NativePath(mainfil).parentPath.toNativeString;
-		bool firstTimePackage = true;
+
 		foreach (file; lbuildsettings.sourceFiles) {
 			if (file.endsWith(".d")) {
-				auto fname = NativePath(file).head.name;
 				NativePath msf = NativePath(mainfil);
 				if (msf.absolute)
 					msf = msf.relativeTo(rootPackage.path);
@@ -344,14 +343,8 @@ class Project {
 					tcinfo.excludedSourceFiles[""] ~= mainfil;
 					continue;
 				}
-				if (fname == "package.d") {
-					if (firstTimePackage) {
-						firstTimePackage = false;
-						logDiagnostic("Excluding package.d file from test due to https://issues.dlang.org/show_bug.cgi?id=11847");
-					}
-					continue;
-				}
-				import_modules ~= dub.internal.utils.determineModuleName(lbuildsettings, NativePath(file), rootPackage.path);
+				auto mod = dub.internal.utils.determineModuleName(lbuildsettings, NativePath(file), rootPackage.path);
+				if (mod.length) import_modules ~= mod;
 			}
 		}
 
