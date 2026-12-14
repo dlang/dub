@@ -195,7 +195,7 @@ void resolveLibs(ref BuildSettings settings, const scope ref BuildPlatform platf
 				auto cflags = execute([pkgconfig_bin, "--cflags"] ~ pkgconfig_libs);
 				if (cflags.status == 0) {
 					logDiagnostic("Using pkg-config to resolve C preprocessor flags for %s.", pkgconfig_libs.join(", "));
-					applyPkgConfigCFlags(settings, cflags.output);
+					applyPkgConfigCFlags(settings, cflags.output, platform);
 				}
 			}
 			if (settings.libs.length) logDiagnostic("Using direct -l... flags for %s.", settings.libs.array.join(", "));
@@ -212,14 +212,17 @@ void resolveLibs(ref BuildSettings settings, const scope ref BuildPlatform platf
 /**
 	Parses pkg-config --cflags output and applies C preprocessor flags to build settings.
 
-	All C preprocessor flags (-I, -D, -U, -include, -isystem, -idirafter) are passed
-	to the D compiler via -P prefix (for DMD/LDC) so they get forwarded to the C preprocessor.
+	C preprocessor flags (-I, -D, -U, -include, -isystem, -idirafter) are forwarded
+	with a -P prefix for DMD/LDC and passed directly to GDC.
 	This is called from resolveLibs() which runs after cImportPaths are already processed,
-	so we add directly to dflags with the -P prefix.
+	so we add directly to dflags.
 */
-package void applyPkgConfigCFlags(ref BuildSettings settings, string cflagsOutput)
+package void applyPkgConfigCFlags(ref BuildSettings settings, string cflagsOutput,
+                                 const scope ref BuildPlatform platform)
 {
 	import std.algorithm : splitter, startsWith;
+
+	const prefix = platform.compiler == "gdc" ? "" : "-P";
 
 	// Note: We split by whitespace for consistency with --libs parsing above.
 	// This won't handle shell-quoted paths with spaces, but neither does --libs.
@@ -227,32 +230,33 @@ package void applyPkgConfigCFlags(ref BuildSettings settings, string cflagsOutpu
 		if (f.startsWith("-I") || f.startsWith("-D") || f.startsWith("-U") ||
 		    f.startsWith("-include") || f.startsWith("-isystem") ||
 		    f.startsWith("-idirafter")) {
-			// Pass all C preprocessor flags via -P (for DMD/LDC)
-			settings.addDFlags("-P" ~ f);
+			settings.addDFlags(prefix ~ f);
 		}
 	}
 }
 
 unittest {
 	BuildSettings settings;
+	BuildPlatform platform;
+	platform.compiler = "dmd";
 
 	// Test -I flag extraction (passed via -P prefix)
-	applyPkgConfigCFlags(settings, "-I/usr/include/foo -I/usr/include/bar");
+	applyPkgConfigCFlags(settings, "-I/usr/include/foo -I/usr/include/bar", platform);
 	assert(settings.dflags == ["-P-I/usr/include/foo", "-P-I/usr/include/bar"]);
 
 	// Test preprocessor define flags
 	settings = BuildSettings.init;
-	applyPkgConfigCFlags(settings, "-DFOO=1 -DBAR -UBAZ");
+	applyPkgConfigCFlags(settings, "-DFOO=1 -DBAR -UBAZ", platform);
 	assert(settings.dflags == ["-P-DFOO=1", "-P-DBAR", "-P-UBAZ"]);
 
 	// Test mixed flags
 	settings = BuildSettings.init;
-	applyPkgConfigCFlags(settings, "-I/usr/include -DVERSION=2 -isystem/usr/local/include");
+	applyPkgConfigCFlags(settings, "-I/usr/include -DVERSION=2 -isystem/usr/local/include", platform);
 	assert(settings.dflags == ["-P-I/usr/include", "-P-DVERSION=2", "-P-isystem/usr/local/include"]);
 
 	// Test -idirafter flag (attached path)
 	settings = BuildSettings.init;
-	applyPkgConfigCFlags(settings, "-idirafter/fallback/include");
+	applyPkgConfigCFlags(settings, "-idirafter/fallback/include", platform);
 	assert(settings.dflags == ["-P-idirafter/fallback/include"]);
 
 	// Note: -include with space-separated argument (e.g., "-include config.h") is not
@@ -261,13 +265,31 @@ unittest {
 
 	// Test empty input
 	settings = BuildSettings.init;
-	applyPkgConfigCFlags(settings, "");
+	applyPkgConfigCFlags(settings, "", platform);
 	assert(settings.dflags.length == 0);
 
 	// Test unknown flags are ignored (e.g., -pthread which is for linker)
 	settings = BuildSettings.init;
-	applyPkgConfigCFlags(settings, "-I/inc -pthread -Wall");
+	applyPkgConfigCFlags(settings, "-I/inc -pthread -Wall", platform);
 	assert(settings.dflags == ["-P-I/inc"]);
+}
+
+unittest {
+	foreach (compiler; ["ldc", "gdc"]) {
+		BuildPlatform platform;
+		platform.compiler = compiler;
+		BuildSettings settings;
+		settings.addDFlags("-g");
+		applyPkgConfigCFlags(settings,
+			"-I/inc -DFOO=1 -UBAR -includeconfig.h -isystem/sys -idirafter/fallback -pthread",
+			platform);
+		const expected = compiler == "gdc" ?
+			["-g", "-I/inc", "-DFOO=1", "-UBAR", "-includeconfig.h",
+			 "-isystem/sys", "-idirafter/fallback"] :
+			["-g", "-P-I/inc", "-P-DFOO=1", "-P-UBAR", "-P-includeconfig.h",
+			 "-P-isystem/sys", "-P-idirafter/fallback"];
+		assert(settings.dflags == expected, compiler);
+	}
 }
 
 
