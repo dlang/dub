@@ -281,8 +281,11 @@ void serializePackageRecipe(R)(ref R dst, const scope ref PackageRecipe recipe, 
 	import dub.recipe.json : toJson;
 	import dub.recipe.sdl : toSDL;
 
-	if (filename.endsWith(".json"))
+	if (filename.endsWith(".json")) {
+		import std.range.primitives : put;
 		dst.writeJsonString!(R, true)(toJson(recipe));
+		dst.put("\n");
+	}
 	else if (filename.endsWith(".sdl"))
 		toSDL(recipe).toSDLDocument(dst);
 	else assert(false, "writePackageRecipe called with filename with unknown extension: "~filename);
