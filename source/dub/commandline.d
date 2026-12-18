@@ -1393,6 +1393,7 @@ abstract class PackageBuildCommand : Command {
 		this.baseSettings.destinationDirectory = m_destPath ? NativePath(m_destPath) : NativePath.init;
 
 		m_defaultConfig = null;
+		dub.packageManager.skipSCMDownloads = m_nodeps;
 		enforce(loadSpecificPackage(dub, udesc), "Failed to load package.");
 
 		if (this.baseSettings.config.length != 0 &&

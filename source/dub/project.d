@@ -543,6 +543,8 @@ class Project {
 			// non-optional and optional-default dependencies (if no selections file exists)
 			// need to be satisfied
 			bool is_desired = !vspec.optional || m_selections.hasSelectedVersion(basename) || (vspec.default_ && m_selections.bare);
+			if (!is_desired && !vspec.repository.empty && m_packageManager.skipSCMDownloads)
+				continue;
 
 			if (dep.name.toString() == m_rootPackage.basePackage.name) {
 				vspec = Dependency(m_rootPackage.version_);

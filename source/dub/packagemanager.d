@@ -72,6 +72,9 @@ struct SelectionsFileLookupResult {
 /// The PackageManager can retrieve present packages and get / remove
 /// packages.
 class PackageManager {
+	/// Prevent cloning missing SCM dependencies while loading a project.
+	package bool skipSCMDownloads;
+
 	protected {
 		/**
 		 * The 'internal' location, for packages not attributable to a location.
@@ -546,8 +549,13 @@ class PackageManager {
 				foreach (p; this.m_repositories[PlacementLocation.user].fromPath)
 					if (isMatch(p))
 						return p;
-		} else if (!this.gitClone(repo.remote, gitReference, destination))
-			return null;
+		} else {
+			enforce(!this.skipSCMDownloads,
+				"Cannot clone missing Git dependency '%s' while dependency resolution is disabled."
+					.format(name));
+			if (!this.gitClone(repo.remote, gitReference, destination))
+				return null;
+		}
 
 		Package p = this.load(destination);
 		if (p is null) return null;
