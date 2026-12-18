@@ -47,7 +47,8 @@ class TargetDescriptionGenerator : ProjectGenerator {
 			d.buildSettings = ti.buildSettings.dup;
 
 			if (d.buildSettings.targetType != TargetType.none) {
-				const buildId = computeBuildID(d.buildSettings, ti.pack.path, ti.config, settings);
+				const selections = getBuildSelections(m_project, ti.pack, settings.single);
+				const buildId = computeBuildID(d.buildSettings, ti.pack.path, ti.config, settings, selections.missingOptionalFile);
 				const filename = settings.compiler.getTargetFileName(d.buildSettings, settings.platform);
 				d.cacheArtifactPath = (targetCacheDir(settings.cache, ti.pack, buildId) ~ filename).toNativeString();
 			}
