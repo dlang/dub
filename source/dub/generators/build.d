@@ -47,17 +47,51 @@ string computeBuildName(string config, in GeneratorSettings settings, const stri
 	addHash(settings.platform.architecture);
 	addHash(settings.platform.compiler);
 	addHash(settings.platform.compilerVersion);
-	if(settings.recipeName != "")
+	if (settings.recipeName != "")
 		addHash(settings.recipeName);
-	const hashstr = Base64URL.encode(hash.finish()[0 .. $ / 2]).stripRight("=");
-
-	if(settings.recipeName != "")
-	{
-		import std.path:stripExtension, baseName;
-		string recipeName = settings.recipeName.baseName.stripExtension;
-		return format("%s-%s-%s-%s", config, settings.buildType, recipeName, hashstr);
+	version (Windows) {
+		// Keep the cache path short for link.exe. These fields otherwise
+		// distinguish builds only through the readable directory prefix.
+		addHash(config);
+		addHash(settings.buildType);
 	}
-	return format("%s-%s-%s", config, settings.buildType, hashstr);
+	immutable hashstr = Base64URL.encode(hash.finish()[0 .. $ / 2]).stripRight("=");
+
+	version (Windows)
+		return hashstr;
+	else {
+		if (settings.recipeName != "")
+		{
+			import std.path : stripExtension, baseName;
+			string recipeName = settings.recipeName.baseName.stripExtension;
+			return format("%s-%s-%s-%s", config, settings.buildType, recipeName, hashstr);
+		}
+		return format("%s-%s-%s", config, settings.buildType, hashstr);
+	}
+}
+
+unittest {
+	GeneratorSettings settings;
+	settings.buildType = "unittest";
+	enum config = "example-functional-test-library";
+	const id = computeBuildName(config, settings);
+	assert(id == computeBuildName(config, settings));
+	assert(id != computeBuildName("other", settings));
+	assert(id != computeBuildName(config, settings, ["-g"]));
+
+	settings.buildType = "debug";
+	const debugId = computeBuildName(config, settings);
+	assert(id != debugId);
+	settings.recipeName = "custom.json";
+	const customId = computeBuildName(config, settings);
+	assert(debugId != customId);
+	version (Windows) {
+		assert(id.length == 22);
+		assert(customId.length == 22);
+	} else {
+		assert(id.startsWith(config ~ "-unittest-"));
+		assert(customId.startsWith(config ~ "-debug-custom-"));
+	}
 }
 
 class BuildGenerator : ProjectGenerator {
