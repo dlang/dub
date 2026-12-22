@@ -236,7 +236,8 @@ class BuildGenerator : ProjectGenerator {
 		auto cwd = settings.toolWorkingDirectory;
 		bool generate_binary = !(buildsettings.options & BuildOption.syntaxOnly);
 
-		auto build_id = buildsettings.computeBuildID(pack.path, config, settings);
+		const selections = getBuildSelections(m_project, pack, settings.single);
+		auto build_id = buildsettings.computeBuildID(pack.path, config, settings, selections.missingOptionalFile);
 
 		// make all paths relative to shrink the command line
 		string makeRelative(string path) { return shrinkPath(NativePath(path), cwd); }
@@ -249,7 +250,7 @@ class BuildGenerator : ProjectGenerator {
 		bool cached = false;
 		if (settings.rdmd) performRDMDBuild(settings, buildsettings, pack, config, target_path);
 		else if (!generate_binary) performDirectBuild(settings, buildsettings, pack, config, target_path);
-		else cached = performCachedBuild(settings, buildsettings, pack, config, build_id, packages, additional_dep_files, target_path);
+		else cached = performCachedBuild(settings, buildsettings, pack, config, build_id, packages, additional_dep_files, selections.requiredFile, target_path);
 
 		// HACK: cleanup dummy doc files, we shouldn't specialize on buildType
 		// here and the compiler shouldn't need dummy doc output.
@@ -273,7 +274,7 @@ class BuildGenerator : ProjectGenerator {
 	}
 
 	private bool performCachedBuild(GeneratorSettings settings, BuildSettings buildsettings, in Package pack, string config,
-		string build_id, in Package[] packages, in NativePath[] additional_dep_files, out NativePath target_binary_path)
+		string build_id, in Package[] packages, in NativePath[] additional_dep_files, in NativePath selections_file, out NativePath target_binary_path)
 	{
 		NativePath target_path;
 		if (settings.tempBuild) {
@@ -283,7 +284,7 @@ class BuildGenerator : ProjectGenerator {
 		else
 			target_path = targetCacheDir(settings.cache, pack, build_id);
 
-		if (!settings.force && isUpToDate(target_path, buildsettings, settings, pack, packages, additional_dep_files)) {
+		if (!settings.force && isUpToDate(target_path, buildsettings, settings, packages, additional_dep_files, selections_file)) {
 			logInfo("Up-to-date", Color.green, "%s %s: target for configuration [%s] is up to date.",
 				pack.name.color(Mode.bold), pack.version_, config.color(Color.blue));
 			logDiagnostic("Using existing build in %s.", target_path.toNativeString());
@@ -528,7 +529,7 @@ class BuildGenerator : ProjectGenerator {
 		}
 	}
 
-	private bool isUpToDate(NativePath target_path, BuildSettings buildsettings, GeneratorSettings settings, in Package main_pack, in Package[] packages, in NativePath[] additional_dep_files)
+	private bool isUpToDate(NativePath target_path, BuildSettings buildsettings, GeneratorSettings settings, in Package[] packages, in NativePath[] additional_dep_files, in NativePath selections_file)
 	{
 		import std.datetime;
 
@@ -552,9 +553,8 @@ class BuildGenerator : ProjectGenerator {
 				allfiles ~= p.basePackage.recipePath.toNativeString();
 		}
 		foreach (f; additional_dep_files) allfiles ~= f.toNativeString();
-		bool checkSelectedVersions = !settings.single;
-		if (checkSelectedVersions && main_pack is m_project.rootPackage && m_project.rootPackage.getAllDependencies().length > 0)
-			allfiles ~= (main_pack.path ~ SelectedVersions.defaultFile).toNativeString();
+		if (!selections_file.empty)
+			allfiles ~= selections_file.toNativeString();
 
 		foreach (file; allfiles.data) {
 			if (!existsFile(file)) {

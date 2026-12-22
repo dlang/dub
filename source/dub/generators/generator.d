@@ -838,6 +838,44 @@ package(dub) NativePath targetCacheDir(NativePath cachePath, in Package pkg, str
 	return packageCache(cachePath, pkg) ~ "build" ~ buildId;
 }
 
+package(dub) struct BuildSelections
+{
+	NativePath requiredFile;
+	bool missingOptionalFile;
+}
+
+/// Determines whether the root target needs to track the selections file.
+package(dub) BuildSelections getBuildSelections(in Project project, in Package pack, bool single)
+{
+	import dub.dependency : PackageDependency, PackageName;
+	import std.algorithm : any;
+
+	if (single || pack !is project.rootPackage)
+		return BuildSelections.init;
+
+	auto dependencies = pack.getAllDependenciesRange();
+	if (dependencies.empty)
+		return BuildSelections.init;
+
+	const selectionsFile = pack.path ~ SelectedVersions.defaultFile;
+	if (existsFile(selectionsFile) || !project.selections.bare)
+		return BuildSelections(selectionsFile);
+
+	// The resolver always finds references to the root package and its
+	// subpackages locally, even when the recipe uses a version constraint.
+	const rootName = PackageName(pack.basePackage.name);
+	bool mayNeedSelection(in PackageDependency dep)
+	{
+		return dep.name.base != rootName && dep.spec.path.empty;
+	}
+
+	if (dependencies.any!mayNeedSelection ||
+		project.dependencies.any!(p => p.getAllDependenciesRange().any!mayNeedSelection))
+		return BuildSelections(selectionsFile);
+
+	return BuildSelections(NativePath.init, true);
+}
+
 /**
  * Provides a unique (per build) identifier
  *
@@ -850,7 +888,7 @@ package(dub) NativePath targetCacheDir(NativePath cachePath, in Package pkg, str
  * ```
  */
 package(dub) string computeBuildID(in BuildSettings buildsettings,
-	in NativePath packagePath, string config, GeneratorSettings settings)
+	in NativePath packagePath, string config, GeneratorSettings settings, bool missingOptionalSelections = false)
 {
 	import std.algorithm : sort;
 	import std.conv : to;
@@ -875,6 +913,11 @@ package(dub) string computeBuildID(in BuildSettings buildsettings,
 			settings.platform.compilerVersion,
 		],
 	];
+
+	// Removing a selections file can change which local library is linked.
+	// Keep builds without the file separate from cached selected builds.
+	if (missingOptionalSelections)
+		hashing ~= ["dub.selections.json absent"];
 
 	return computeBuildName(config, settings, hashing);
 }
