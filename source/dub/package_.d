@@ -753,9 +753,9 @@ class Package {
 		}
 	}
 
-	package void simpleLint()
+	package void simpleLint(bool check_license)
 	const {
-		if (m_parentPackage) {
+		if (check_license && m_parentPackage) {
 			if (m_parentPackage.path != path) {
 				if (this.recipe.license.length && this.recipe.license != m_parentPackage.recipe.license)
 					logWarn("Warning: License in sub-package %s is different than its parent package, this is discouraged.", name);

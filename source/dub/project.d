@@ -472,8 +472,9 @@ class Project {
 		// check for version specification mismatches
 		bool[Package] visited;
 		void validateDependenciesRec(Package pack) {
-			// perform basic package linting
-			pack.simpleLint();
+			// perform basic package linting, but don't warn about the license
+			// of a dependency, only its author can change that
+			pack.simpleLint(pack.basePackage is m_rootPackage.basePackage);
 
 			foreach (d; pack.getAllDependencies()) {
 				auto basename = d.name.base;
