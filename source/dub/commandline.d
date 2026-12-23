@@ -1692,6 +1692,11 @@ class RunCommand : BuildCommand {
 
 	override int execute(Dub dub, string[] free_args, string[] app_args)
 	{
+		if (this.baseSettings.single) {
+         auto ll = getLogLevel();
+         setLogLevel(max(ll, LogLevel.warn));
+         scope (exit) setLogLevel(ll);
+    }
 		return super.execute(dub, free_args, app_args);
 	}
 }
