@@ -158,18 +158,18 @@ class ProjectGenerator
 				}
 			}
 		}
-		BuildSettings makeBuildSettings(in Package pack, ref BuildSettings src)
+		BuildSettings makeBuildSettings(in Package pack, ref BuildSettings src, bool allowMissingDirectory = false)
 		{
 			BuildSettings bs;
 			if (settings.buildSettings.options & BuildOption.lowmem) bs.options |= BuildOption.lowmem;
 			BuildSettings srcbs = src.dup;
 			envs[pack.name].updateBuildSettings(srcbs);
-			bs.processVars(m_project, pack, srcbs, settings, true);
+			bs.processVars(m_project, pack, srcbs, settings, true, allowMissingDirectory);
 			return bs;
 		}
 
 		foreach (pack; m_project.getTopologicalPackageList(true, null, configs)) {
-			BuildSettings bs = makeBuildSettings(pack, targets[pack.name].buildSettings);
+			BuildSettings bs = makeBuildSettings(pack, targets[pack.name].buildSettings, true);
 			prepareGeneration(pack, m_project, settings, bs);
 
 			// Regenerate buildSettings.sourceFiles
