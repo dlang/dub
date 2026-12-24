@@ -1,3 +1,5 @@
+module checks.lib;
+
 import core.stdc.stdio : printf;
 
 version(D_BetterC) {} else static assert(false);

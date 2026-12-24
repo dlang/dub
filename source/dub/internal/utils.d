@@ -639,6 +639,9 @@ string determineModuleName(BuildSettings settings, NativePath file, NativePath b
 		return moduleName;
 	}
 
+	// Only add a package module to the runner when it declares its name.
+	if (file.head.name == "package.d") return null;
+
 	//create module name from path
 	if (path_skip == 0)
 	{
@@ -650,7 +653,6 @@ string determineModuleName(BuildSettings settings, NativePath file, NativePath b
 		foreach (i; 0 .. mpath.length) {
 			import std.path;
 			auto p = mpath[i].name;
-			if (p == "package.d") break ;
 			if (ret.data.length > 0) ret ~= ".";
 			if (i+1 < mpath.length) ret ~= p;
 			else ret ~= p.baseName(".d");
@@ -862,14 +864,26 @@ unittest {
  * Search for module keyword in file
  */
 string getModuleNameFromFile(string filePath) {
+	import dub.internal.tinyendian : fixUTFByteOrder, UTFEncoding;
+	import std.utf : toUTF8, UTFException, validate;
+
 	if (!filePath.exists)
 	{
 		return null;
 	}
-	string fileContent = filePath.readText;
-
 	logDiagnostic("Get module name from path: %s", filePath);
-	return getModuleNameFromContent(fileContent);
+	auto source = fixUTFByteOrder(cast(ubyte[]) std.file.read(filePath));
+	enforce!UTFException(!source.bytesStripped, "Incomplete UTF code unit in " ~ filePath);
+	final switch (source.encoding) {
+		case UTFEncoding.UTF_8:
+			auto text = cast(string) source.array;
+			validate(text);
+			return getModuleNameFromContent(text);
+		case UTFEncoding.UTF_16:
+			return getModuleNameFromContent(toUTF8(cast(wchar[]) source.array));
+		case UTFEncoding.UTF_32:
+			return getModuleNameFromContent(toUTF8(cast(dchar[]) source.array));
+	}
 }
 
 /**
