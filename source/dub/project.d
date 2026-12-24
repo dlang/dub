@@ -533,6 +533,7 @@ class Project {
 		logDebug("%sCollecting dependencies for %s", indent, pack.name);
 		indent ~= "  ";
 
+		Package[] toRecurse;
 		foreach (dep; pack.getAllDependencies()) {
 			Dependency vspec = dep.spec;
 			Package p;
@@ -612,12 +613,14 @@ class Project {
 				m_dependencies ~= p;
 				if (basename.toString() == m_rootPackage.basePackage.name)
 					p.warnOnSpecialCompilerFlags();
-				collectDependenciesRec(p, depth+1);
+				    toRecurse ~= p;
 			}
 
 			m_dependees[p] ~= pack;
 			//enforce(p !is null, "Failed to resolve dependency "~dep.name~" "~vspec.toString());
 		}
+		foreach (subp; toRecurse)
+        	collectDependenciesRec(subp, depth+1);
 	}
 
 	/// Convenience function used by `reinit`
