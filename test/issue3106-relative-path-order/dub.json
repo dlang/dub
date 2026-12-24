@@ -1,0 +1,7 @@
+{
+  "name": "root",
+  "dependencies": {
+    "keyvaluestore": { "path": "include/gs/keyvaluestore" },
+    "utilities": { "path": "include/gs/utilities" }
+  }
+}

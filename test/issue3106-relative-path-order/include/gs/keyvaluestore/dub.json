@@ -1,0 +1,7 @@
+{
+  "name": "keyvaluestore",
+  "targetType": "library",
+  "dependencies": {
+    "utilities": { "path": "include/gs/utilities" }
+  }
+}
