@@ -690,7 +690,7 @@ class BuildGenerator : ProjectGenerator {
 		}
 
 		return true;
-	}	
+	}
 
 	/// Output an unique name to represent the source file.
 	/// Calls with path that resolve to the same file on the filesystem will return the same,
