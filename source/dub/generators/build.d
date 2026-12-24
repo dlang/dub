@@ -647,6 +647,8 @@ class BuildGenerator : ProjectGenerator {
 				return false;
 			}
 		}
+		if (settings.tempBuild)
+			return true;
 
 		auto stats_path = target_path ~ "source_stats.json";
 		if (!existsFile(stats_path)) {
