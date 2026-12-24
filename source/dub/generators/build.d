@@ -14,6 +14,7 @@ import dub.internal.utils;
 import dub.internal.vibecompat.core.file;
 import dub.internal.vibecompat.inet.path;
 import dub.internal.logging;
+import dub.internal.vibecompat.data.json : Json;
 import dub.internal.buildtimings;
 import dub.package_;
 import dub.packagemanager;
@@ -344,14 +345,15 @@ class BuildGenerator : ProjectGenerator {
 
 		// override target path
 		auto cbuildsettings = buildsettings;
+		auto dep_files = collectDependencyFiles(buildsettings, packages, additional_dep_files, selections_file);
+		auto source_stats = collectSourceStats(dep_files);
 		cbuildsettings.targetPath = target_path.toNativeString();
 		buildWithCompiler(settings, cbuildsettings, pack.name);
 		target_binary_path = getTargetPath(cbuildsettings, settings);
-		auto dep_files = collectDependencyFiles(buildsettings, packages, additional_dep_files, selections_file);
-        writeSourceStats(target_path, dep_files);
 
 		if (!settings.tempBuild) {
 			copyTargetFile(target_path, buildsettings, settings);
+			writeSourceStats(target_path, source_stats);
 			updateCacheDatabase(settings, cbuildsettings, pack, config, build_id, target_binary_path.toNativeString());
 		}
 
@@ -566,97 +568,129 @@ class BuildGenerator : ProjectGenerator {
 	}
 
 
-       private string[] collectDependencyFiles(in BuildSettings buildsettings, in Package[] packages,
-        in NativePath[] additional_dep_files, in NativePath selections_file)
-    {
-        auto allfiles = appender!(string[]);
-        allfiles ~= buildsettings.sourceFiles;
-        allfiles ~= buildsettings.importFiles;
-        allfiles ~= buildsettings.stringImportFiles;
-        allfiles ~= buildsettings.extraDependencyFiles;
-        // TODO: add library files
-        foreach (p; packages) {
-            if (p.recipePath != NativePath.init)
-                allfiles ~= p.recipePath.toNativeString();
-            else if (p.basePackage.recipePath != NativePath.init)
-                allfiles ~= p.basePackage.recipePath.toNativeString();
-        }
-        foreach (f; additional_dep_files) allfiles ~= f.toNativeString();
-        if (!selections_file.empty)
-            allfiles ~= selections_file.toNativeString();
-        return allfiles.data;
-    }
+     private string[] collectDependencyFiles(in BuildSettings buildsettings, in Package[] packages,
+		in NativePath[] additional_dep_files, in NativePath selections_file)
+	{
+		import std.algorithm : sort, uniq;
+		import std.array : array;
 
-    private void writeSourceStats(NativePath target_path, in string[] files)
-    {
-        import dub.internal.vibecompat.data.json;
-        Json stats = Json.emptyObject;
-        foreach (file; files) {
-            if (!existsFile(file)) continue;
-            auto info = getFileInfo(file);
-            Json entry = Json.emptyObject;
-            entry["size"] = info.size;
-            entry["mtime"] = info.timeModified.stdTime;
-            stats[file] = entry;
-        }
-        writeFile(target_path ~ "source_stats.json", representation(stats.toString()));
-    }
+		auto allfiles = appender!(string[]);
+		allfiles ~= buildsettings.sourceFiles;
+		allfiles ~= buildsettings.importFiles;
+		allfiles ~= buildsettings.stringImportFiles;
+		allfiles ~= buildsettings.extraDependencyFiles;
+		// TODO: add library files
+		foreach (p; packages) {
+			if (p.recipePath != NativePath.init)
+				allfiles ~= p.recipePath.toNativeString();
+			else if (p.basePackage.recipePath != NativePath.init)
+				allfiles ~= p.basePackage.recipePath.toNativeString();
+		}
+		foreach (f; additional_dep_files) allfiles ~= f.toNativeString();
+		if (!selections_file.empty)
+			allfiles ~= selections_file.toNativeString();
+
+		auto files = allfiles.data;
+		files.sort();
+		return files.uniq.array;
+	}
+
+	private Json collectSourceStats(in string[] files)
+	{
+		import dub.internal.vibecompat.data.json;
+
+		Json stats = Json.emptyObject;
+		foreach (file; files) {
+			if (!existsFile(file)) {
+				logDiagnostic("File '%s' doesn't exist when snapshotting source stats, skipping.", file);
+				continue;
+			}
+			auto info = getFileInfo(file);
+			Json entry = Json.emptyObject;
+			entry["size"] = info.size;
+			entry["mtime"] = info.timeModified.stdTime;
+			stats[file] = entry;
+		}
+		return stats;
+	}
+
+	private void writeSourceStats(NativePath target_path, in Json stats)
+	{
+		import dub.internal.vibecompat.data.json;
+		writeFile(target_path ~ "source_stats.json", representation(stats.toString()));
+	}
+
 	private bool isUpToDate(NativePath target_path, BuildSettings buildsettings, GeneratorSettings settings, in Package[] packages, in NativePath[] additional_dep_files, in NativePath selections_file)
-    {
-        import std.datetime;
+	{
+		import std.datetime;
+		import dub.internal.vibecompat.data.json;
 
-        auto targetfile = target_path ~ settings.compiler.getTargetFileName(buildsettings, settings.platform);
-        if (!existsFile(targetfile)) {
-            logDiagnostic("Target '%s' doesn't exist, need rebuild.", targetfile.toNativeString());
-            return false;
-        }
-        auto targettime = getFileInfo(targetfile).timeModified;
+		auto targetfile = target_path ~ settings.compiler.getTargetFileName(buildsettings, settings.platform);
+		if (!existsFile(targetfile)) {
+			logDiagnostic("Target '%s' doesn't exist, need rebuild.", targetfile.toNativeString());
+			return false;
+		}
+		auto targettime = getFileInfo(targetfile).timeModified;
 
-        auto allfiles = collectDependencyFiles(buildsettings, packages, additional_dep_files, selections_file);
+		auto allfiles = collectDependencyFiles(buildsettings, packages, additional_dep_files, selections_file);
 
-        foreach (file; allfiles) {
-            if (!existsFile(file)) {
-                logDiagnostic("File %s doesn't exist, triggering rebuild.", file);
-                return false;
-            }
-            auto ftime = getFileInfo(file).timeModified;
-            if (ftime > Clock.currTime)
-                logWarn("File '%s' was modified in the future. Please re-save.", file);
-            if (ftime > targettime) {
-                logDiagnostic("File '%s' modified, need rebuild.", file);
-                return false;
-            }
-        }
+		foreach (file; allfiles) {
+			if (!existsFile(file)) {
+				logDiagnostic("File %s doesn't exist, triggering rebuild.", file);
+				return false;
+			}
+			auto ftime = getFileInfo(file).timeModified;
+			if (ftime > Clock.currTime)
+				logWarn("File '%s' was modified in the future. Please re-save.", file);
+			if (ftime > targettime) {
+				logDiagnostic("File '%s' modified, need rebuild.", file);
+				return false;
+			}
+		}
 
-        auto stats_path = target_path ~ "source_stats.json";
-        if (existsFile(stats_path)) {
-            import dub.internal.vibecompat.data.json;
-            try {
-                auto stats = parseJsonString(readText(stats_path));
-                if (stats.type != Json.Type.object || stats.length != allfiles.length) {
-                    logDiagnostic("Source file list changed, need rebuild.");
-                    return false;
-                }
-                foreach (file; allfiles) {
-                    if (file !in stats) {
-                        logDiagnostic("New source file '%s', need rebuild.", file);
-                        return false;
-                    }
-                    auto info = getFileInfo(file);
-                    if (stats[file]["size"].get!ulong != info.size ||
-                        stats[file]["mtime"].get!long != info.timeModified.stdTime) {
-                        logDiagnostic("Source file '%s' stat changed, need rebuild.", file);
-                        return false;
-                    }
-                }
-            } catch (Exception e) {
-                logDiagnostic("Failed to read source stats (%s), need rebuild.", e.msg);
-                return false;
-            }
-        }
+		auto stats_path = target_path ~ "source_stats.json";
+		if (!existsFile(stats_path)) {
+			logDiagnostic("Source stats '%s' doesn't exist, need rebuild.", stats_path.toNativeString());
+			return false;
+		}
 
-        return true;
-    }
+		Json stats;
+		try {
+			stats = parseJsonString(readText(stats_path));
+		} catch (Exception e) {
+			logDiagnostic("Failed to parse source stats (%s), need rebuild.", e.msg);
+			return false;
+		}
+
+		if (stats.type != Json.Type.object || stats.length != allfiles.length) {
+			logDiagnostic("Source file list changed, need rebuild.");
+			return false;
+		}
+
+		foreach (file; allfiles) {
+			if (file !in stats) {
+				logDiagnostic("New source file '%s', need rebuild.", file);
+				return false;
+			}
+			auto entry = stats[file];
+			if (entry.type != Json.Type.object || "size" !in entry || "mtime" !in entry) {
+				logDiagnostic("Incomplete source stats for '%s', need rebuild.", file);
+				return false;
+			}
+			if (!existsFile(file)) {
+				logDiagnostic("File '%s' doesn't exist, triggering rebuild.", file);
+				return false;
+			}
+			auto info = getFileInfo(file);
+			if (entry["size"].get!ulong != info.size ||
+				entry["mtime"].get!long != info.timeModified.stdTime) {
+				logDiagnostic("Source file '%s' stat changed, need rebuild.", file);
+				return false;
+			}
+		}
+
+		return true;
+	}	
 
 	/// Output an unique name to represent the source file.
 	/// Calls with path that resolve to the same file on the filesystem will return the same,
