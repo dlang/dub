@@ -48,7 +48,18 @@ class Project {
 		SelectedVersions m_selections;
 		string[] m_missingDependencies;
 		string[string] m_overriddenConfigs;
+		LocalOverrideDescription[] m_localOverrides;
 	}
+	private void recordLocalOverride(string name, string requested, NativePath path, string source)
+{
+	import std.algorithm : canFind;
+	auto pathStr = path.toNativeString();
+	if (m_localOverrides.canFind!(o => o.name == name && o.path == pathStr && o.source == source))
+		return;
+	m_localOverrides ~= LocalOverrideDescription(name, requested, pathStr, source);
+	logInfo("Notice: local dependency override: %s requested %s -> %s (via %s)",
+		name, requested, pathStr, source);
+}
 
 	/** Loads a project.
 
@@ -563,6 +574,8 @@ class Project {
 				p = vspec.visit!(
 					(NativePath path_) {
 						auto path = path_.absolute ? path_ : m_rootPackage.path ~ path_;
+						path.endsWithSlash = true;
+						recordLocalOverride(dep.name.toString(), dep.spec.toString(), path, "selections-path");
 						return m_packageManager.getOrLoadPackage(path, NativePath.init, dep.name);
 					},
 					(Repository repo) {
@@ -598,6 +611,7 @@ class Project {
 					logDiagnostic("%sAdding local %s in %s", indent, dep.name, path);
 					p = m_packageManager.getOrLoadPackage(path, NativePath.init, dep.name);
 					path.endsWithSlash = true;
+					recordLocalOverride(dep.name.toString(), vspec.toString(), path, "recipe-path");
 					if (path != p.basePackage.path) {
 						logWarn("%sSub package %s must be referenced using the path to it's parent package.", indent, dep.name);
 					}
@@ -1018,6 +1032,7 @@ class Project {
 		ret.compiler = settings.platform.compiler;
 		ret.architecture = settings.platform.architecture;
 		ret.platform = settings.platform.platform;
+		ret.localOverrides = m_localOverrides.dup;
 
 		// collect high level information about projects (useful for IDE display)
 		auto configs = getPackageConfigs(settings.platform, settings.config);
