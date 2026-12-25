@@ -866,7 +866,19 @@ class Project {
 			visited[pack_idx] = true;
 			auto pname = packages[pack_idx].name;
 			auto pc = pname in ret;
-			enforce(pc !is null, "Could not resolve configuration for package "~pname);
+			if (pc is null) {
+				import std.array : join;
+				string[] missingDeps;
+				foreach (p; packages) {
+					if (p.name != pname && (p.name !in ret))
+						missingDeps ~= p.name;
+				}
+				string msg = "Could not resolve configuration for package "~pname;
+				if (missingDeps.length)
+					msg ~= " (unresolved dependencies: " ~ missingDeps.join(", ") ~ ")";
+				msg ~= ". Run with --vverbose for details.";
+				enforce(false, msg);
+			}
 			foreach (p, dep; packages[pack_idx].package_.getDependencies(*pc)) {
 				auto deppack = getDependency(p, dep.optional);
 				if (deppack) checkPacksRec(packages[].countUntil!(p => p.package_ is deppack));
