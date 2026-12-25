@@ -470,7 +470,7 @@ class BuildGenerator : ProjectGenerator {
 		logDiagnostic("rdmd %s", join(flags, " "));
 		auto rdmd_pid = spawnProcess("rdmd" ~ flags, null, Config.none, cwd.toNativeString());
 		auto result = rdmd_pid.wait();
-		enforce(result == 0, "Build command failed with exit code "~to!string(result));
+		enforce(result == 0, format("Build failed for dependency %s (exit code %d)", pack.name, result));
 
 		if (tmp_target) {
 			m_temporaryFiles ~= target_path;
@@ -732,10 +732,16 @@ class BuildGenerator : ProjectGenerator {
 		bs.targetType = TargetType.object;
 		gs.compiler.prepareBuildSettings(bs, gs.platform, BuildSetting.commandLine);
 		gs.compiler.setTarget(bs, gs.platform, objPath);
-		if (gs.buildTimings is null)
-			gs.compiler.invoke(bs, gs.platform, gs.compileCallback, gs.toolWorkingDirectory);
-		else
-			invokeTimedCompiler(gs, bs, targetPackage, BuildTimingPhase.compile, [srcFile]);
+		try {
+            if (gs.buildTimings is null)
+                gs.compiler.invoke(bs, gs.platform, gs.compileCallback, gs.toolWorkingDirectory);
+            else
+                invokeTimedCompiler(gs, bs, targetPackage, BuildTimingPhase.compile, [srcFile]);
+        } catch (CompilerInvocationException e) {
+            if (targetPackage.length)
+                throw new CompilerInvocationException(format("Build failed for dependency %s: %s", targetPackage, e.msg));
+            throw e;
+        }
 		return objPath;
 	}
 
