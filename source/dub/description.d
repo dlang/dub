@@ -19,7 +19,7 @@ struct LocalOverrideDescription {
 	string requested; /// Requested version or spec
 	string path; /// Resolved local path
 	string source; /// Mechanism: "add-local", "add-path", "selections-path", "recipe-path", or "override"
-}	
+}
 /**
 	Describes a complete project for use in IDEs or build tools.
 
