@@ -1924,7 +1924,7 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 		foreach (d; pack.getAllDependenciesRange()) {
 			auto dbasename = d.name.base.toString();
 
-			// detect dependencies to the root package (or sub packages thereof)	
+			// detect dependencies to the root package (or sub packages thereof)
 			if (dbasename == basepack.name) {
 				auto absdeppath = d.spec.mapToPath(pack.path).path;
 				absdeppath.endsWithSlash = true;
