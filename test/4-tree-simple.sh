@@ -17,7 +17,7 @@ if ! $DUB tree --compiler=$DC > "$temp_file"; then
 fi
 
 # Normalize line endings and path separators so that the checks work on Windows, too.
-sed -i 's/\r//; s|\\|/|g' $temp_file
+sed -i.bak 's/\r//; s|\\|/|g' "$temp_file" && rm -f "$temp_file.bak"
 
 # Create the expected output to compare against.
 echo "tree-project 1.0.0 $CURR_DIR/tree-project/" > "$CURR_DIR"/expected-tree-output
