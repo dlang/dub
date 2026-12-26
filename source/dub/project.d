@@ -1468,7 +1468,7 @@ deprecated("Use `dub.packagemanager : PlacementLocation` instead")
 public alias PlacementLocation = dub.packagemanager.PlacementLocation;
 
 void processVars(ref BuildSettings dst, in Project project, in Package pack,
-	BuildSettings settings, in GeneratorSettings gsettings, bool include_target_settings = false)
+	BuildSettings settings, in GeneratorSettings gsettings, bool include_target_settings = false, bool allowMissingDirectory = false)
 {
 	string[string] processVerEnvs(in string[string] targetEnvs, in string[string] defaultEnvs)
 	{
@@ -1497,10 +1497,10 @@ void processVars(ref BuildSettings dst, in Project project, in Package pack,
 	dst.addLFlags(processVars(project, pack, gsettings, settings.lflags, false, buildEnvs));
 	dst.addLibs(processVars(project, pack, gsettings, settings.libs, false, buildEnvs));
 	dst.addFrameworks(processVars(project, pack, gsettings, settings.frameworks, false, buildEnvs));
-	dst.addSourceFiles(processVars!true(project, pack, gsettings, settings.sourceFiles, true, buildEnvs));
+	dst.addSourceFiles(processVars!true(project, pack, gsettings, settings.sourceFiles, true, buildEnvs, allowMissingDirectory));
 	dst.addImportFiles(processVars(project, pack, gsettings, settings.importFiles, true, buildEnvs));
 	dst.addStringImportFiles(processVars(project, pack, gsettings, settings.stringImportFiles, true, buildEnvs));
-	dst.addInjectSourceFiles(processVars!true(project, pack, gsettings, settings.injectSourceFiles, true, buildEnvs));
+	dst.addInjectSourceFiles(processVars!true(project, pack, gsettings, settings.injectSourceFiles, true, buildEnvs, allowMissingDirectory));
 	dst.addCopyFiles(processVars(project, pack, gsettings, settings.copyFiles, true, buildEnvs));
 	foreach (pattern; settings.extraDependencyFiles)
 		dst.addExtraDependencyFiles(processVarsWithGlob(pattern, project, pack, gsettings, true, buildEnvs, true));
@@ -1533,20 +1533,20 @@ void processVars(ref BuildSettings dst, in Project project, in Package pack,
 	}
 }
 
-string[] processVars(bool glob = false)(in Project project, in Package pack, in GeneratorSettings gsettings, in string[] vars, bool are_paths = false, in string[string][] extraVers = null)
+string[] processVars(bool glob = false)(in Project project, in Package pack, in GeneratorSettings gsettings, in string[] vars, bool are_paths = false, in string[string][] extraVers = null, bool allowMissingDirectory = false)
 {
-	auto ret = appender!(string[])();
-	processVars!glob(ret, project, pack, gsettings, vars, are_paths, extraVers);
-	return ret.data;
+    auto ret = appender!(string[])();
+    processVars!glob(ret, project, pack, gsettings, vars, are_paths, extraVers, allowMissingDirectory);
+    return ret.data;
 }
-void processVars(bool glob = false)(ref Appender!(string[]) dst, in Project project, in Package pack, in GeneratorSettings gsettings, in string[] vars, bool are_paths = false, in string[string][] extraVers = null)
+void processVars(bool glob = false)(ref Appender!(string[]) dst, in Project project, in Package pack, in GeneratorSettings gsettings, in string[] vars, bool are_paths = false, in string[string][] extraVers = null, bool allowMissingDirectory = false)
 {
-	static if (glob)
-		alias process = processVarsWithGlob!(Project, Package);
-	else
-		alias process = processVars!(Project, Package);
-	foreach (var; vars)
-		dst.put(process(var, project, pack, gsettings, are_paths, extraVers));
+    foreach (var; vars) {
+        static if (glob)
+            dst.put(processVarsWithGlob(var, project, pack, gsettings, are_paths, extraVers, allowMissingDirectory));
+        else
+            dst.put(processVars(var, project, pack, gsettings, are_paths, extraVers));
+    }
 }
 
 string processVars(Project, Package)(string var, in Project project, in Package pack, in GeneratorSettings gsettings, bool is_path, in string[string][] extraVers = null)
