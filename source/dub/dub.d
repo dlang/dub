@@ -1863,9 +1863,14 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 				versions ~= vers;
 				break;
 			} catch (Exception e) {
-				logWarn("Package %s not found in %s: %s", pack, ps.description, e.msg);
-				logDebug("Full error: %s", e.toString().sanitize);
-			}
+                    import std.algorithm : startsWith;
+                    if (e.msg.startsWith("Failed to load curl")) {
+                        logError("Failed to download from %s: %s", ps.description, e.msg);
+                        break;
+                    }
+                    logWarn("Package %s not found in %s: %s", pack, ps.description, e.msg);
+                    logDebug("Full error: %s", e.toString().sanitize);
+                }
 		}
 
 		// sort by version, descending, and remove duplicates

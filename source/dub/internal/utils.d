@@ -278,9 +278,13 @@ void retryDownload(URL url, NativePath filename, size_t retryCount = 3, uint tim
 				}
 			}
 			catch(CurlException e) {
-				logDebug("Failed to download %s (Attempt %s of %s)", url, i + 1, retryCount);
-				continue;
-			}
+                import std.algorithm : startsWith;
+                if (e.msg.startsWith("Failed to load curl"))
+                    throw e;
+                logDebug("Failed to download %s (Attempt %s of %s)", url, i + 1, retryCount);
+                if (i == retryCount - 1) throw e;
+                continue;
+            }
 		}
 		else
 		{
@@ -319,10 +323,14 @@ ubyte[] retryDownload(URL url, size_t retryCount = 3, uint timeout = 8)
 				}
 			}
 			catch(CurlException e) {
-				logDebug("Failed to download %s (Attempt %s of %s): %s",
-					url, i + 1, retryCount, e.message);
-				continue;
-			}
+                import std.algorithm : startsWith;
+                if (e.msg.startsWith("Failed to load curl"))
+                    throw e;
+                logDebug("Failed to download %s (Attempt %s of %s): %s",
+                    url, i + 1, retryCount, e.message);
+                if (i == retryCount - 1) throw e;
+                continue;
+            }
 		}
 		else
 		{
