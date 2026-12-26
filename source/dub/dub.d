@@ -1941,9 +1941,9 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 					auto altdeppath = d.name == d.name.base ? basepack.path : subpack.path;
 					altdeppath.endsWithSlash = true;
 
-					if (!d.spec.path.empty && absdeppath != desireddeppath)
-						logWarn("Sub package %s, referenced by %s %s must be referenced using the path to its base package",
-							subpack.name, pack.name, pack);
+				if (!d.spec.path.empty && absdeppath != desireddeppath)
+                            logWarn("Sub package %s, referenced by %s (%s), must be referenced using the path to its base package: %s (got %s).",
+                                subpack.name, pack.name, pack.recipePath.toNativeString(), desireddeppath.toNativeString(), absdeppath.toNativeString());
 
 					enforce(d.spec.path.empty || absdeppath == desireddeppath || absdeppath == altdeppath,
 						format("Dependency from %s to %s uses wrong path: %s vs. %s",
