@@ -36,7 +36,7 @@ If you want to build for yourself, just install a D compiler such as [DMD](http:
 
 ### Arch Linux
 
-Михаил Страшун (Dicebot) maintains a dub package of the latest release in `Community`, for [x86_64](https://www.archlinux.org/packages/community/x86_64/dub/) and [i686](https://www.archlinux.org/packages/community/i686/dub/).
+Install [DUB](https://archlinux.org/packages/extra/x86_64/dub/) from the `extra` repository with `sudo pacman -S dub`.
 Moritz Maxeiner has created a PKGBUILD file for GIT master: <https://aur.archlinux.org/packages/dub-git/>
 
 ### Debian/Ubuntu Linux
