@@ -95,6 +95,11 @@ unittest {
 	assert(!isValidVersion("1.0.0-a+"));
 	assert(!isValidVersion("1.0"));
 	assert(!isValidVersion("1.0-1.0"));
+	assert(!isValidVersion("1.0.0-a."));
+	assert(!isValidVersion("1.0.0-a.b."));
+	assert(!isValidVersion("1.0.0-a.+b"));
+	assert(!isValidVersion("1.0.0+b."));
+	assert(!isValidVersion("1.0.0-a+b."));
 }
 
 
@@ -361,14 +366,15 @@ pure @nogc {
 private bool isValidIdentifierChain(scope string str, bool allow_leading_zeros = false)
 pure @nogc nothrow {
 	if (str.length == 0) return false;
-	while (str.length) {
+	while (true) {
 		auto end = str.indexOf('.');
 		if (end < 0) end = str.length;
 		if (!isValidIdentifier(str[0 .. end], allow_leading_zeros)) return false;
-		if (end < str.length) str = str[end+1 .. $];
-		else break;
+		if (end == str.length) return true;
+		// a trailing '.' leaves an empty identifier, which the next
+		// iteration rejects
+		str = str[end+1 .. $];
 	}
-	return true;
 }
 
 private bool isValidIdentifier(scope string str, bool allow_leading_zeros = false)
