@@ -276,8 +276,18 @@ private Json toJson(const scope ref BuildSettingsTemplate bs)
 	auto ret = Json.emptyObject;
 	if( bs.dependencies !is null ){
 		auto deps = Json.emptyObject;
-		foreach( pack, d; bs.dependencies )
-			deps[pack] = d.toJson();
+		foreach( pack, d; bs.dependencies ) {
+			auto dep = d.toJson();
+			// Dependency-specific build settings (e.g. "dflags") live in the
+			// same object as the version specification
+			if (d.settings !is typeof(d.settings).init) {
+				if (dep.type != Json.Type.object)
+					dep = Json(["version": dep]);
+				foreach (string key, value; d.settings.toJson())
+					dep[key] = value;
+			}
+			deps[pack] = dep;
+		}
 		ret["dependencies"] = deps;
 	}
 	if (bs.systemDependencies !is null) ret["systemDependencies"] = bs.systemDependencies;
@@ -403,4 +413,27 @@ unittest {
 	assert(rec.buildSettings.postBuildEnvironments == ["": ["Var7": "postBuildEnv"]]);
 	assert(rec.buildSettings.preRunEnvironments == ["": ["Var8": "preRunEnv"]]);
 	assert(rec.buildSettings.postRunEnvironments == ["": ["Var9": "postRunEnv"]]);
+}
+
+unittest {
+	import std.string: strip, outdent;
+	static immutable json = `
+		{
+			"name": "projectname",
+			"dependencies": {
+				"foo": { "version": "~>1.0", "dflags": ["-preview=in"] },
+				"bar": { "path": "../bar", "versions": ["BarFeature"] }
+			}
+		}
+	`.strip.outdent;
+	PackageRecipe rec1;
+	parseJson(rec1, parseJsonString(json));
+	assert(rec1.buildSettings.dependencies["foo"].settings.dflags == ["": ["-preview=in"]]);
+
+	// dependency-specific build settings must survive a round trip
+	PackageRecipe rec;
+	parseJson(rec, rec1.toJson());
+	assert(rec.buildSettings.dependencies["foo"].dependency == Dependency("~>1.0"));
+	assert(rec.buildSettings.dependencies["foo"].settings.dflags == ["": ["-preview=in"]]);
+	assert(rec.buildSettings.dependencies["bar"].settings.versions == ["": ["BarFeature"]]);
 }
