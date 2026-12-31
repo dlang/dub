@@ -228,8 +228,8 @@ private void parseJson(ref BuildSettingsTemplate bs, Json json, in PackageName p
 			case "extraDependencyFiles": bs.extraDependencyFiles[suffix] = deserializeJson!(string[])(value); break;
 			case "versions": bs.versions[suffix] = deserializeJson!(string[])(value); break;
 			case "debugVersions": bs.debugVersions[suffix] = deserializeJson!(string[])(value); break;
-			case "-versionFilters": bs.versionFilters[suffix] = deserializeJson!(string[])(value); break;
-			case "-debugVersionFilters": bs.debugVersionFilters[suffix] = deserializeJson!(string[])(value); break;
+			case "versionFilters": bs.versionFilters[suffix] = deserializeJson!(string[])(value); break;
+			case "debugVersionFilters": bs.debugVersionFilters[suffix] = deserializeJson!(string[])(value); break;
 			case "importPaths": bs.importPaths[suffix] = deserializeJson!(string[])(value); break;
 			case "cImportPaths": bs.cImportPaths[suffix] = deserializeJson!(string[])(value); break;
 			case "stringImportPaths": bs.stringImportPaths[suffix] = deserializeJson!(string[])(value); break;
@@ -300,8 +300,8 @@ private Json toJson(const scope ref BuildSettingsTemplate bs)
 	foreach (suffix, arr; bs.extraDependencyFiles) ret[withSuffix("extraDependencyFiles", suffix)] = serializeToJson(arr);
 	foreach (suffix, arr; bs.versions) ret[withSuffix("versions", suffix)] = serializeToJson(arr);
 	foreach (suffix, arr; bs.debugVersions) ret[withSuffix("debugVersions", suffix)] = serializeToJson(arr);
-	foreach (suffix, arr; bs.versionFilters) ret[withSuffix("-versionFilters", suffix)] = serializeToJson(arr);
-	foreach (suffix, arr; bs.debugVersionFilters) ret[withSuffix("-debugVersionFilters", suffix)] = serializeToJson(arr);
+	foreach (suffix, arr; bs.versionFilters) ret[withSuffix("versionFilters", suffix)] = serializeToJson(arr);
+	foreach (suffix, arr; bs.debugVersionFilters) ret[withSuffix("debugVersionFilters", suffix)] = serializeToJson(arr);
 	foreach (suffix, arr; bs.importPaths) ret[withSuffix("importPaths", suffix)] = serializeToJson(arr);
 	foreach (suffix, arr; bs.cImportPaths) ret[withSuffix("cImportPaths", suffix)] = serializeToJson(arr);
 	foreach (suffix, arr; bs.stringImportPaths) ret[withSuffix("stringImportPaths", suffix)] = serializeToJson(arr);
@@ -403,4 +403,27 @@ unittest {
 	assert(rec.buildSettings.postBuildEnvironments == ["": ["Var7": "postBuildEnv"]]);
 	assert(rec.buildSettings.preRunEnvironments == ["": ["Var8": "preRunEnv"]]);
 	assert(rec.buildSettings.postRunEnvironments == ["": ["Var9": "postRunEnv"]]);
+}
+
+// versionFilters/debugVersionFilters must survive a toJson -> dub.json read
+unittest {
+	import dub.internal.configy.easy : parseConfigString;
+
+	PackageRecipe rec;
+	rec.name = "filtered";
+	rec.buildSettings.versionFilters[""] = ["Foo"];
+	rec.buildSettings.versionFilters["linux"] = ["Bar"];
+	rec.buildSettings.debugVersionFilters[""] = ["Baz"];
+
+	auto json = rec.toJson().toString();
+	auto back = parseConfigString!PackageRecipe(json, "dub.json");
+	assert(back.buildSettings.versionFilters == ["": ["Foo"], "linux": ["Bar"]],
+		"versionFilters lost in " ~ json);
+	assert(back.buildSettings.debugVersionFilters == ["": ["Baz"]],
+		"debugVersionFilters lost in " ~ json);
+
+	PackageRecipe legacy;
+	parseJson(legacy, rec.toJson());
+	assert(legacy.buildSettings.versionFilters == ["": ["Foo"], "linux": ["Bar"]]);
+	assert(legacy.buildSettings.debugVersionFilters == ["": ["Baz"]]);
 }
