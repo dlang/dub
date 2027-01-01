@@ -1440,6 +1440,19 @@ abstract class PackageBuildCommand : Command {
 		}
 
 
+		// Allow "dub run git+URL@~branch" to run a package directly from Git.
+		if (udesc.name.startsWith("git+")) {
+			auto slash = udesc.name.lastIndexOf('/');
+			auto package_name = udesc.name[slash + 1 .. $].chompSuffix(".git");
+			enforceUsage(package_name.length > 0,
+				"Could not determine package name from Git repository URL.");
+			auto repository = Repository(udesc.name, udesc.range.toString());
+			auto pack = dub.packageManager.loadSCMPackage(PackageName(package_name), repository);
+			enforce(pack !is null, "Failed to load package from Git repository '%s'.", udesc.name);
+			dub.loadPackage(pack);
+			return true;
+		}
+
 		bool from_cwd = udesc.name.length == 0 || udesc.name.startsWith(":");
 		// load package in root_path to enable searching for sub packages
 		if (loadCwdPackage(dub, from_cwd)) {
@@ -1609,7 +1622,7 @@ class BuildCommand : GenerateCommand {
 		if (free_args.length < 1 || this.baseSettings.single)
 			return super.execute(dub, free_args, app_args);
 
-		if (!m_nonInteractive)
+		if (!m_nonInteractive && !free_args[0].startsWith("git+"))
 		{
 			const packageParts = UserPackageDesc.fromString(free_args[0]);
 			if (auto rc = fetchMissingPackages(dub, packageParts))
