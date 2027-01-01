@@ -1443,7 +1443,9 @@ abstract class PackageBuildCommand : Command {
 		// Allow "dub run git+URL@~branch" to run a package directly from Git.
 		if (udesc.name.startsWith("git+")) {
 			auto slash = udesc.name.lastIndexOf('/');
-			auto package_name = udesc.name[slash + 1 .. $].chompSuffix(".git");
+			auto package_name = udesc.name[slash + 1 .. $];
+			if (package_name.endsWith(".git"))
+				package_name = package_name[0 .. $ - 4];
 			enforceUsage(package_name.length > 0,
 				"Could not determine package name from Git repository URL.");
 			auto repository = Repository(udesc.name, udesc.range.toString());
