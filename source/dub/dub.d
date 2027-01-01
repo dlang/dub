@@ -1759,7 +1759,16 @@ class Dub {
 	}
 
 	private NativePath makeAbsolute(NativePath p) const { return p.absolute ? p : m_rootPath ~ p; }
-	private NativePath makeAbsolute(string p) const { return makeAbsolute(NativePath(p)); }
+	private NativePath makeAbsolute(string p) const
+	{
+		// An argument written as `"C:\dir\"` arrives as `C:\dir"`, as the last
+		// backslash escapes the quote. A Windows path can't contain a quote, so
+		// this can only stand for the backslash.
+		version (Windows)
+			if (p.endsWith('"'))
+				p = p[0 .. $-1] ~ '\\';
+		return makeAbsolute(NativePath(p));
+	}
 }
 
 
