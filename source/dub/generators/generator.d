@@ -1019,16 +1019,20 @@ ProjectGenerator createProjectGenerator(string generator_type, Project project)
 */
 void findFilesMatchingGlobs(in NativePath path, in string[] globList, void delegate(string file) addFile, void delegate(string dir) addDir)
 {
-	import std.path : globMatch;
+	import dub.internal.utils : globMatchWithPrefix, literalPrefixLength;
 
-	string[] globs;
+	const base = path.toNativeString();
+	static struct Glob { string pattern; size_t prefixLength; }
+	Glob[] globs;
 	foreach (f; globList)
 	{
-		if (f.canFind("*", "?") ||
-			(f.canFind("{") && f.balancedParens('{', '}')) ||
-			(f.canFind("[") && f.balancedParens('[', ']')))
+		const prefixLength = literalPrefixLength(f, base);
+		const rest = f[prefixLength .. $];
+		if (rest.canFind("*", "?") ||
+			(rest.canFind("{") && rest.balancedParens('{', '}')) ||
+			(rest.canFind("[") && rest.balancedParens('[', ']')))
 		{
-			globs ~= f;
+			globs ~= Glob(f, prefixLength);
 		}
 		else
 		{
@@ -1039,9 +1043,9 @@ void findFilesMatchingGlobs(in NativePath path, in string[] globList, void deleg
 		}
 	}
 	if (globs.length) // Search all files for glob matches
-		foreach (f; dirEntries(path.toNativeString(), SpanMode.breadth))
+		foreach (f; dirEntries(base, SpanMode.breadth))
 			foreach (glob; globs)
-				if (f.name().globMatch(glob))
+				if (globMatchWithPrefix(f.name, glob.pattern, glob.prefixLength))
 				{
 					if (f.isDir)
 						addDir(f);

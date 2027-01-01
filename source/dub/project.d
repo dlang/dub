@@ -1584,23 +1584,14 @@ private string[] processVarsWithGlob(Project, Package)(string var, in Project pr
 {
 	assert(is_path, "can't glob something that isn't a path");
 	string res = processVars(var, project, pack, gsettings, is_path, extraVers);
-	// Find the unglobbed prefix and iterate from there.
-	size_t i = 0;
-	size_t sepIdx = 0;
-	loop: while (i < res.length) {
-		switch_: switch (res[i])
-		{
-		case '*', '?', '[', '{': break loop;
-		case '/': sepIdx = i; goto default;
-		version (Windows) { case '\\': sepIdx = i; goto default; }
-		default: ++i; break switch_;
-		}
-	}
-	if (i == res.length) //no globbing found in the path
-		return [res];
+	import dub.internal.utils : globMatchWithPrefix, literalPrefixLength;
 	import std.file : dirEntries, FileException, SpanMode;
-	import std.path : buildNormalizedPath, globMatch, isAbsolute, relativePath;
+	import std.path : buildNormalizedPath, isAbsolute, relativePath;
 	auto cwd = gsettings.toolWorkingDirectory.toNativeString;
+	// Find the unglobbed prefix and iterate from there.
+	const sepIdx = literalPrefixLength(res, cwd);
+	if (sepIdx == res.length) //no globbing found in the path
+		return [res];
 	auto path = res[0 .. sepIdx];
 	bool prependCwd = false;
 	if (!isAbsolute(path))
@@ -1628,7 +1619,7 @@ private string[] processVarsWithGlob(Project, Package)(string var, in Project pr
 		.map!(de => prependCwd
 			? de.name.relativePath(cwd)
 			: de.name)
-		.filter!(name => globMatch(name, res))
+		.filter!(name => globMatchWithPrefix(name, res, sepIdx))
 		.array;
 }
 /// Expand variables using `$VAR_NAME` or `${VAR_NAME}` syntax.

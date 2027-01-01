@@ -967,3 +967,80 @@ unittest {
 	arr = arr.filterInPlace!(e => e < 5);
 	assert(arr == [2, 4]);
 }
+
+/**
+	Determines how much of a glob pattern is a plain path.
+
+	Brackets and braces are valid in file names, so a path component containing
+	them is taken literally if it exists under exactly that name. Components
+	containing `*` or `?` are always treated as globs.
+
+	Params:
+		pattern = absolute path or path relative to `base`, may contain globs
+		base = directory that relative patterns refer to
+
+	Returns:
+		The index of the directory separator in front of the first component
+		that needs to be matched as a glob (`0` if that is the first component
+		of a relative path), or `pattern.length` if there is no such component.
+*/
+package(dub) size_t literalPrefixLength(string pattern, string base)
+{
+	import std.path : buildPath, isDirSeparator;
+	import std.string : indexOfAny;
+
+	size_t start = 0; // start of the current component
+	while (start < pattern.length) {
+		size_t end = start;
+		while (end < pattern.length && !isDirSeparator(pattern[end])) end++;
+
+		const component = pattern[start .. end];
+		if (component.indexOfAny("*?") >= 0 ||
+			(component.indexOfAny("[{") >= 0 && !exists(buildPath(base, pattern[0 .. end]))))
+			return start ? start - 1 : 0;
+		start = end + 1;
+	}
+	return pattern.length;
+}
+
+/// Matches `path` against `pattern`, taking the first `prefixLength` characters
+/// literally (see `literalPrefixLength`).
+package(dub) bool globMatchWithPrefix(string path, string pattern, size_t prefixLength)
+{
+	import std.path : filenameCmp, globMatch, isDirSeparator;
+
+	if (prefixLength == 0)
+		return globMatch(path, pattern);
+	return path.length > prefixLength && isDirSeparator(path[prefixLength])
+		&& filenameCmp(path[0 .. prefixLength], pattern[0 .. prefixLength]) == 0
+		&& globMatch(path[prefixLength .. $], pattern[prefixLength .. $]);
+}
+
+// https://github.com/dlang/dub/issues/1947
+unittest
+{
+	import std.path : absolutePath, buildPath;
+
+	const base = buildPath("dub-test-1947", "[a] {b").absolutePath;
+	mkdirRecurse(buildPath(base, "{c}"));
+	scope (exit) rmdirRecurse("dub-test-1947");
+	const file = buildPath(base, "{c}", "x[1].d");
+	std.file.write(file, "");
+
+	// existing names are literal
+	assert(literalPrefixLength(file, base) == file.length);
+	assert(literalPrefixLength(buildPath("{c}", "x[1].d"), base) == "{c}/x[1].d".length);
+	assert(literalPrefixLength(buildPath(base, "missing.d"), base) == base.length + "/missing.d".length);
+
+	// everything else is still a glob
+	assert(literalPrefixLength("*.d", base) == 0);
+	assert(literalPrefixLength(buildPath("{c}", "*.d"), base) == "{c}".length);
+	foreach (glob; ["*.d", "y.{c,d}", "[xy].d", "?.d"]) {
+		const pattern = buildPath(base, glob);
+		const len = literalPrefixLength(pattern, base);
+		assert(len == base.length);
+		assert(globMatchWithPrefix(buildPath(base, "y.d"), pattern, len));
+		assert(!globMatchWithPrefix(buildPath(base, "y.txt"), pattern, len));
+		assert(!globMatchWithPrefix("y.d", pattern, len));
+	}
+}
