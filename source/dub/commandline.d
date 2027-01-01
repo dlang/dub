@@ -3466,6 +3466,17 @@ private struct UserPackageDesc
 	 */
 	static UserPackageDesc fromString(string packageName)
 	{
+		// Git URLs use @~branch to select a branch. Match that suffix rather
+		// than the first @, which may be part of SSH user information (git@host).
+		if (packageName.startsWith("git+")) {
+			auto branchSeparator = packageName.lastIndexOf("@~");
+			if (branchSeparator >= 0) {
+				return UserPackageDesc(packageName[0 .. branchSeparator],
+					VersionRange.fromString(packageName[branchSeparator + 1 .. $]));
+			}
+			return UserPackageDesc(packageName);
+		}
+
 		// split <package>@<version-specifier>
 		auto parts = packageName.findSplit("@");
 		if (parts[1].empty) {

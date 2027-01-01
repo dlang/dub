@@ -22,6 +22,7 @@ git -C "$work_dir/repository" branch -M main
 git -C "$work_dir/repository" checkout -qb feature
 echo 'import std.stdio; void main() { writeln("feature branch"); }' > "$work_dir/repository/source/app.d"
 git -C "$work_dir/repository" commit -qam 'feature implementation'
+git -C "$work_dir/repository" checkout -q main
 
 export DUB_HOME="$work_dir/dub-home"
 mkdir -p "$DUB_HOME"
