@@ -1019,11 +1019,10 @@ ProjectGenerator createProjectGenerator(string generator_type, Project project)
 */
 void findFilesMatchingGlobs(in NativePath path, in string[] globList, void delegate(string file) addFile, void delegate(string dir) addDir)
 {
-	import dub.internal.utils : globMatchWithPrefix, literalPrefixLength;
+	import dub.internal.utils : literalPrefixLength, PathGlob;
 
 	const base = path.toNativeString();
-	static struct Glob { string pattern; size_t prefixLength; }
-	Glob[] globs;
+	PathGlob[] globs;
 	foreach (f; globList)
 	{
 		const prefixLength = literalPrefixLength(f, base);
@@ -1032,7 +1031,7 @@ void findFilesMatchingGlobs(in NativePath path, in string[] globList, void deleg
 			(rest.canFind("{") && rest.balancedParens('{', '}')) ||
 			(rest.canFind("[") && rest.balancedParens('[', ']')))
 		{
-			globs ~= Glob(f, prefixLength);
+			globs ~= PathGlob(f, prefixLength);
 		}
 		else
 		{
@@ -1045,7 +1044,7 @@ void findFilesMatchingGlobs(in NativePath path, in string[] globList, void deleg
 	if (globs.length) // Search all files for glob matches
 		foreach (f; dirEntries(base, SpanMode.breadth))
 			foreach (glob; globs)
-				if (globMatchWithPrefix(f.name, glob.pattern, glob.prefixLength))
+				if (glob.matches(f.name))
 				{
 					if (f.isDir)
 						addDir(f);

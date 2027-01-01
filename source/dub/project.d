@@ -1584,7 +1584,7 @@ private string[] processVarsWithGlob(Project, Package)(string var, in Project pr
 {
 	assert(is_path, "can't glob something that isn't a path");
 	string res = processVars(var, project, pack, gsettings, is_path, extraVers);
-	import dub.internal.utils : globMatchWithPrefix, literalPrefixLength;
+	import dub.internal.utils : literalPrefixLength, PathGlob;
 	import std.file : dirEntries, FileException, SpanMode;
 	import std.path : buildNormalizedPath, isAbsolute, relativePath;
 	auto cwd = gsettings.toolWorkingDirectory.toNativeString;
@@ -1615,11 +1615,12 @@ private string[] processVarsWithGlob(Project, Package)(string var, in Project pr
 		}
 		throw e;
 	}
+	const glob = PathGlob(res, sepIdx);
 	return entries
 		.map!(de => prependCwd
 			? de.name.relativePath(cwd)
 			: de.name)
-		.filter!(name => globMatchWithPrefix(name, res, sepIdx))
+		.filter!(name => glob.matches(name))
 		.array;
 }
 /// Expand variables using `$VAR_NAME` or `${VAR_NAME}` syntax.

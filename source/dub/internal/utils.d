@@ -16,7 +16,7 @@ import dub.internal.logging;
 
 import core.time : Duration;
 import std.algorithm : canFind, startsWith;
-import std.array : appender, array;
+import std.array : appender, array, replace;
 import std.conv : to;
 import std.exception : enforce;
 import std.file;
@@ -1003,17 +1003,79 @@ package(dub) size_t literalPrefixLength(string pattern, string base)
 	return pattern.length;
 }
 
-/// Matches `path` against `pattern`, taking the first `prefixLength` characters
-/// literally (see `literalPrefixLength`).
-package(dub) bool globMatchWithPrefix(string path, string pattern, size_t prefixLength)
-{
-	import std.path : filenameCmp, globMatch, isDirSeparator;
+/**
+	A glob pattern whose first `prefixLength` characters are a plain path
+	(see `literalPrefixLength`).
 
-	if (prefixLength == 0)
-		return globMatch(path, pattern);
-	return path.length > prefixLength && isDirSeparator(path[prefixLength])
-		&& filenameCmp(path[0 .. prefixLength], pattern[0 .. prefixLength]) == 0
-		&& globMatch(path[prefixLength .. $], pattern[prefixLength .. $]);
+	After the first glob it is unknown which directories will be searched, so
+	later components with brackets or braces match both as a glob and as a
+	literal name.
+*/
+package(dub) struct PathGlob
+{
+	private string prefix;
+	private string pattern;
+	private string[] literalVariants; // to be matched against maskBrackets(path)
+
+	this(string pattern, size_t prefixLength)
+	{
+		this.prefix = pattern[0 .. prefixLength];
+		this.pattern = pattern[prefixLength .. $];
+		this.literalVariants = makeLiteralVariants(this.pattern);
+	}
+
+	bool matches(string path) const
+	{
+		import std.algorithm : any;
+		import std.path : filenameCmp, globMatch, isDirSeparator;
+
+		if (prefix.length) {
+			if (path.length <= prefix.length || !isDirSeparator(path[prefix.length])
+				|| filenameCmp(path[0 .. prefix.length], prefix) != 0)
+				return false;
+			path = path[prefix.length .. $];
+		}
+		if (globMatch(path, pattern))
+			return true;
+		if (!literalVariants.length)
+			return false;
+		const masked = maskBrackets(path);
+		return literalVariants.any!(v => globMatch(masked, v));
+	}
+
+	private static string[] makeLiteralVariants(string rest)
+	{
+		import std.algorithm : balancedParens, map;
+		import std.path : isDirSeparator;
+		import std.string : indexOfAny;
+
+		string[] variants = [""];
+		bool first = true; // the first component is known not to exist literally
+		size_t start = 0;
+		while (start < rest.length) {
+			size_t end = start;
+			while (end < rest.length && !isDirSeparator(rest[end])) end++;
+			const component = rest[start .. end];
+			const next = end < rest.length ? end + 1 : end;
+			const sep = rest[end .. next];
+
+			auto extended = variants.map!(v => v ~ component ~ sep).array;
+			// Unbalanced parts belong to a group that spans several components.
+			if (!first && component.indexOfAny("*?") < 0 && component.indexOfAny("[{") >= 0
+				&& component.balancedParens('[', ']', 0) && component.balancedParens('{', '}', 0))
+				extended ~= variants.map!(v => v ~ maskBrackets(component).replace("{", "[{]") ~ sep).array;
+			variants = extended;
+			if (component.length) first = false;
+			start = next;
+		}
+		return variants[1 .. $]; // the first one is the unchanged pattern
+	}
+
+	// `globMatch` can't express a literal `[` or `]`, so use placeholders.
+	private static string maskBrackets(string name)
+	{
+		return name.replace("[", "\x01").replace("]", "\x02");
+	}
 }
 
 // https://github.com/dlang/dub/issues/1947
@@ -1039,8 +1101,21 @@ unittest
 		const pattern = buildPath(base, glob);
 		const len = literalPrefixLength(pattern, base);
 		assert(len == base.length);
-		assert(globMatchWithPrefix(buildPath(base, "y.d"), pattern, len));
-		assert(!globMatchWithPrefix(buildPath(base, "y.txt"), pattern, len));
-		assert(!globMatchWithPrefix("y.d", pattern, len));
+		assert(PathGlob(pattern, len).matches(buildPath(base, "y.d")));
+		assert(!PathGlob(pattern, len).matches(buildPath(base, "y.txt")));
+		assert(!PathGlob(pattern, len).matches("y.d"));
 	}
+
+	// after a glob, brackets match both ways
+	foreach (name; ["{2}", "[2]", "{[2]}"]) {
+		const glob = PathGlob("*/" ~ name ~ "/[x]/{y,z}.d", 0);
+		assert(glob.matches("1/2/x/y.d"));
+		assert(glob.matches("1/" ~ name ~ "/x/z.d"));
+		assert(glob.matches("1/" ~ name ~ "/[x]/y.d"));
+		assert(glob.matches("1/" ~ name ~ "/[x]/{y,z}.d"));
+		assert(!glob.matches("1/3/x/y.d"));
+	}
+	assert(PathGlob("*/[{]2}/x.d", 0).matches("1/{2}/x.d"));
+	// groups may span several components
+	assert(PathGlob("*/{a/x,b/y}.d", 0).matches("1/b/y.d"));
 }
