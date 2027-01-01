@@ -748,6 +748,18 @@ unittest {
 	assert(VersionRange.fromString("^0.1.2").toString() == "^0.1.2");
 	assert(VersionRange.fromString("^1.2.3").toString() == "^1.2.3");
 	assert(VersionRange.fromString("^1.2").toString() == "~>1.2"); // equivalent; prefer ~>
+
+	// Explain missing and excessive version components, including the operator.
+	foreach (op; ["~>", "^"]) {
+		foreach (suffix; ["", "-beta.1", "+build.1"]) {
+			auto ex = collectException(VersionRange.fromString(op ~ suffix));
+			assert(ex !is null && ex.msg == "Invalid SemVer format: " ~ op ~ suffix
+				~ " (expected at least one numeric version component)");
+			ex = collectException(VersionRange.fromString(op ~ "1.2.3.4" ~ suffix));
+			assert(ex !is null && ex.msg == "Invalid SemVer format: " ~ op ~ "1.2.3.4" ~ suffix
+				~ " (expected at most three numeric version components)");
+		}
+	}
 }
 
 /**
@@ -1048,6 +1060,22 @@ public struct VersionRange
 		assert(!VersionRange.fromString("<1.0.0").matchesAny);
 	}
 
+	/// `expandVersion` and `bumpVersion` assert that the version given to
+	/// `~>` or `^` has one to three components, so reject anything else here
+	/// with a proper error instead of crashing on user input.
+	private static void enforcePartialVersion (string ves, string op) @safe
+	{
+		static import std.string;
+
+		auto core = ves;
+		auto sep = std.string.indexOfAny(ves, "-+");
+		if (sep >= 0) core = ves[0 .. sep];
+		enforce(core.length > 0,
+			"Invalid SemVer format: " ~ op ~ ves ~ " (expected at least one numeric version component)");
+		enforce(std.string.count(core, '.') <= 2,
+			"Invalid SemVer format: " ~ op ~ ves ~ " (expected at most three numeric version components)");
+	}
+
 	public static VersionRange fromString (string ves) @safe
 	{
 		static import std.string;
@@ -1063,6 +1091,7 @@ public struct VersionRange
 			// Shortcut: "~>x.y.z" variant. Last non-zero number will indicate
 			// the base for this so something like this: ">=x.y.z <x.(y+1).z"
 			ves = ves[2..$];
+			enforcePartialVersion(ves, "~>");
 			return VersionRange(
 				Version(expandVersion(ves)), Version(bumpVersion(ves) ~ "-0"),
 				true, false);
@@ -1073,7 +1102,9 @@ public struct VersionRange
 			// if 0.x.y, ==0.x.y
 			// if x.y.z, >=x.y.z <(x+1).0.0-0
 			// ^x.y is equivalent to ^x.y.0.
-			ves = ves[1..$].expandVersion;
+			ves = ves[1..$];
+			enforcePartialVersion(ves, "^");
+			ves = ves.expandVersion;
 			return VersionRange(
 				Version(ves), Version(bumpIncompatibleVersion(ves) ~ "-0"),
 				true, false);
