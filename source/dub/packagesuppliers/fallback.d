@@ -47,10 +47,12 @@ private template fallback(T, alias func)
 	import std.format : format;
 	enum fallback = q{
 		import dub.internal.logging : logDebug;
+		import dub.internal.utils : OfflineException;
 
 		Exception firstEx;
 		try
 			return m_suppliers[0].ps.%1$s(args);
+		catch (OfflineException e) throw e;
 		catch (Exception e)
 		{
 			logDebug("Package supplier %%s failed with '%%s', trying fallbacks.",
@@ -68,6 +70,7 @@ private template fallback(T, alias func)
 				scope (success) logDebug("Fallback %%s succeeded", pair.ps.description);
 				return pair.ps.%1$s(args);
 			}
+			catch (OfflineException e) throw e;
 			catch (Exception e)
 			{
 				pair.failTime = now;

@@ -9,7 +9,7 @@ import dub.packagesuppliers.packagesupplier;
 	to search for available packages.
 */
 class MavenRegistryPackageSupplier : PackageSupplier {
-	import dub.internal.utils : retryDownload, HTTPStatusException;
+	import dub.internal.utils : retryDownload, HTTPStatusException, OfflineException;
 	import dub.internal.vibecompat.data.json : serializeToJson;
 	import dub.internal.vibecompat.inet.path : InetPath;
 	import dub.internal.vibecompat.inet.url : URL;
@@ -67,6 +67,7 @@ class MavenRegistryPackageSupplier : PackageSupplier {
 			if (e.status == 404) throw e;
 			else logDebug("Failed to download package %s from %s", name.base, url);
 		}
+		catch(OfflineException e) throw e;
 		catch(Exception e) {
 			logDebug("Failed to download package %s from %s", name.base, url);
 		}

@@ -12,7 +12,7 @@ import dub.dependency;
 import dub.dub;
 import dub.generators.generator;
 import dub.internal.logging;
-import dub.internal.utils : getClosestMatch, getDUBVersion, getTempFile;
+import dub.internal.utils : getClosestMatch, getDUBVersion, getTempFile, isOfflineMode, OfflineException, setOfflineMode;
 import dub.internal.vibecompat.core.file;
 import dub.internal.vibecompat.data.json;
 import dub.internal.vibecompat.inet.path;
@@ -165,6 +165,9 @@ struct CommandLineHandler
 		LogLevel loglevel = LogLevel.info;
 
 		options.prepare(args);
+
+		const offlineEnv = environment.get("DUB_OFFLINE", "");
+		setOfflineMode(options.offline || offlineEnv == "1" || offlineEnv.toLower == "true");
 
 		if (options.vverbose) loglevel = LogLevel.debug_;
 		else if (options.verbose) loglevel = LogLevel.diagnostic;
@@ -397,6 +400,9 @@ int runDubCommandLine(string[] args)
 	// or not is detected in order to disable colors if the output isn't a console
 	initLogging();
 
+	const wasOffline = isOfflineMode();
+	scope (exit) setOfflineMode(wasOffline);
+
 	logDiagnostic("DUB version %s", getDUBVersion());
 
 	{
@@ -569,7 +575,7 @@ int runDubCommandLine(string[] args)
 */
 struct CommonOptions {
 	bool verbose, vverbose, quiet, vquiet, verror, version_;
-	bool help, annotate, bare;
+	bool help, annotate, bare, offline;
 	string[] registry_urls;
 	string root_path, recipeFile;
 	enum Color { automatic, on, off }
@@ -653,6 +659,7 @@ struct CommonOptions {
 			"      never: Force colors disabled"
 			]);
 		args.getopt("cache", &placementLocation, ["Puts any fetched packages in the specified location [local|system|user]."]);
+		args.getopt("offline", &offline, ["Disable all network access (can also be enabled with DUB_OFFLINE=1)"]);
 
 		version_ = args.hasAppVersion;
 	}
@@ -2292,7 +2299,8 @@ class UpgradeCommand : Command {
 					sdub.defaultPlacementLocation = dub.defaultPlacementLocation;
 					sdub.loadPackage();
 					sdub.upgrade(options, free_args);
-				} catch (Exception e) {
+				} catch (OfflineException e) throw e;
+				catch (Exception e) {
 					logError("Failed to update sub package at %s: %s",
 						sp.path, e.msg);
 					any_error = true;
@@ -3396,7 +3404,8 @@ private bool addDependency(Dub dub, ref PackageRecipe recipe, string depspec)
 		try {
 			const ver = dub.getLatestVersion(depname);
 			dep = ver.isBranch ? Dependency(ver) : Dependency("~>" ~ ver.toString());
-		} catch (Exception e) {
+		} catch (OfflineException e) throw e;
+		catch (Exception e) {
 			logError("Could not find package '%s'.", depname);
 			logDebug("Full error: %s", e.toString().sanitize);
 			return false;

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+
+. $(dirname "${BASH_SOURCE[0]}")/common.sh
+
+temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/offline-test.XXXXXX")
+temp_file="$temp_dir/output"
+trap 'rm -rf "$temp_dir"' EXIT
+
+$DUB build --offline --root="$CURR_DIR/1-exec-simple" --compiler=$DC > "$temp_file" 2>&1 \
+    || die $LINENO "Offline build of a local project failed: $(cat "$temp_file")"
+
+if $DUB fetch dub-offline-test-does-not-exist --offline \
+    --registry=http://127.0.0.1:1/ > "$temp_file" 2>&1; then
+    die $LINENO "Expected --offline to refuse fetching a package."
+fi
+grep -q "offline mode is enabled" "$temp_file" \
+    || die $LINENO "Expected an offline error, got: $(cat "$temp_file")"
+
+for env_value in 1 true TRUE; do
+    if DUB_OFFLINE=$env_value $DUB search vibe-d \
+        --registry=http://127.0.0.1:1/ > "$temp_file" 2>&1; then
+        die $LINENO "Expected DUB_OFFLINE=$env_value to refuse searching registries."
+    fi
+    grep -q "offline mode is enabled" "$temp_file" \
+        || die $LINENO "Expected an offline error for DUB_OFFLINE=$env_value, got: $(cat "$temp_file")"
+done
+
+mkdir -p "$temp_dir/git-dep/source"
+cat > "$temp_dir/git-dep/dub.json" <<EOF
+{
+    "name": "git-dep",
+    "dependencies": {
+        "offline-git-dep": {
+            "repository": "git+https://127.0.0.1:1/offline-git-dep.git",
+            "version": "0000000000000000000000000000000000000000"
+        }
+    }
+}
+EOF
+echo 'void main() {}' > "$temp_dir/git-dep/source/app.d"
+
+if $DUB build --offline --root="$temp_dir/git-dep" --compiler=$DC > "$temp_file" 2>&1; then
+    die $LINENO "Expected --offline to refuse cloning a git dependency."
+fi
+grep -q "offline mode is enabled" "$temp_file" \
+    || die $LINENO "Expected an offline error, got: $(cat "$temp_file")"
+
+mkdir -p "$temp_dir/uncached-dep/source"
+cat > "$temp_dir/uncached-dep/dub.json" <<EOF
+{
+    "name": "uncached-dep",
+    "dependencies": { "offline-nonexistent-dep": "~>1.0" }
+}
+EOF
+cat > "$temp_dir/uncached-dep/dub.selections.json" <<EOF
+{"fileVersion":1,"versions":{"offline-nonexistent-dep":"1.0.0"}}
+EOF
+echo 'void main() {}' > "$temp_dir/uncached-dep/source/app.d"
+
+if $DUB build --offline --root="$temp_dir/uncached-dep" --compiler=$DC > "$temp_file" 2>&1; then
+    die $LINENO "Expected --offline to refuse resolving an uncached selection."
+fi
+grep -q "offline mode is enabled" "$temp_file" \
+    || die $LINENO "Expected an offline error, got: $(cat "$temp_file")"
+if grep -q "Using latest matching version instead" "$temp_file"; then
+    die $LINENO "Unexpected fallback to latest version in offline mode: $(cat "$temp_file")"
+fi
+
+mkdir -p "$temp_dir/add-dep/source"
+echo '{"name":"add-dep"}' > "$temp_dir/add-dep/dub.json"
+echo 'void main() {}' > "$temp_dir/add-dep/source/app.d"
+
+if $DUB add diet-ng --offline --root="$temp_dir/add-dep" > "$temp_file" 2>&1; then
+    die $LINENO "Expected --offline to refuse adding a dependency."
+fi
+grep -q "offline mode is enabled" "$temp_file" \
+    || die $LINENO "Expected an offline error, got: $(cat "$temp_file")"

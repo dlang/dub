@@ -678,7 +678,8 @@ class Dub {
 							auto versions = ps.getVersions(name);
 							if (versions.canFind!(v => dep.matches(v, VersionMatchMode.strict)))
 								continue next_pack;
-						} catch (Exception e) {
+						} catch (OfflineException e) throw e;
+						catch (Exception e) {
 							logWarn("Error querying versions for %s, %s: %s", p, ps.description, e.msg);
 							logDebug("Full error: %s", e.toString().sanitize());
 						}
@@ -1039,7 +1040,8 @@ class Dub {
 					continue;
 				supplier = ps;
 				break;
-			} catch(Exception e) {
+			} catch(OfflineException e) throw e;
+			catch(Exception e) {
 				logWarn("Package %s not found for %s: %s", name, ps.description, e.msg);
 				logDebug("Full error: %s", e.toString().sanitize());
 			}
@@ -1351,6 +1353,7 @@ class Dub {
 		foreach (ps; this.m_packageSuppliers) {
 			try
 				results ~= tuple(ps.description, ps.searchPackages(query));
+			catch (OfflineException e) throw e;
 			catch (Exception e) {
 				logWarn("Searching %s for '%s' failed: %s", ps.description, query, e.msg);
 			}
@@ -1371,6 +1374,7 @@ class Dub {
 		Version[] versions;
 		foreach (ps; this.m_packageSuppliers) {
 			try versions ~= ps.getVersions(name);
+			catch (OfflineException e) throw e;
 			catch (Exception e) {
 				logWarn("Failed to get versions for package %s on provider %s: %s", name, ps.description, e.msg);
 			}
@@ -1446,7 +1450,8 @@ class Dub {
 					depVers[dep] = VersionRange(ver);
 				else
 					depVers[dep] = VersionRange.fromString("~>" ~ ver.toString());
-			} catch (Exception e) {
+			} catch (OfflineException e) throw e;
+			catch (Exception e) {
 				notFound ~= dep;
 			}
 		}
@@ -1862,7 +1867,8 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 
 				versions ~= vers;
 				break;
-			} catch (Exception e) {
+			} catch (OfflineException e) throw e;
+			catch (Exception e) {
                     import std.algorithm : startsWith;
                     if (e.msg.startsWith("Failed to load curl")) {
                         logError("Failed to download from %s: %s", ps.description, e.msg);
@@ -2051,7 +2057,8 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 					auto ret = new Package(recipe);
 					m_remotePackages[key] = ret;
 					return ret;
-				} catch (Exception e) {
+				} catch (OfflineException e) throw e;
+				catch (Exception e) {
 					logDiagnostic("Metadata for %s %s could not be downloaded from %s: %s", name, vers, ps.description, e.msg);
 					logDebug("Full error: %s", e.toString().sanitize);
 				}
@@ -2068,7 +2075,8 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 					}
 					m_remotePackages[key] = ret;
 					return ret;
-				} catch (Exception e) {
+				} catch (OfflineException e) throw e;
+				catch (Exception e) {
 					logDiagnostic("Package %s could not be downloaded from %s: %s", name.base, ps.description, e.msg);
 					logDebug("Full error: %s", e.toString().sanitize);
 				}
