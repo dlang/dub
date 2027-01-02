@@ -30,6 +30,15 @@ import std.file;
 import std.string;
 
 
+/// Thrown if the main package has no target to build, e.g. because it is a source library
+class NoTargetException : Exception
+{
+	this(string msg, string file = __FILE__, size_t line = __LINE__) @safe pure nothrow
+	{
+		super(msg, file, line);
+	}
+}
+
 /**
 	Common interface for project generators/builders.
 */
@@ -405,7 +414,7 @@ class ProjectGenerator
 					ti.linkDependencies = ti.linkDependencies.filter!(d => !depti.linkDependencies.canFind(d)).array ~ depti.linkDependencies;
 			}
 
-			enforce(!(ti.buildSettings.targetType == TargetType.none && ti.dependencies.empty),
+			enforce!NoTargetException(!(ti.buildSettings.targetType == TargetType.none && ti.dependencies.empty),
 				"Package with target type \"none\" must have dependencies to build.");
 		}
 
@@ -783,7 +792,7 @@ class ProjectGenerator
 			settings.compiler.extractBuildOptions(ti.buildSettings);
 
 			auto tt = ti.buildSettings.targetType;
-			enforce (tt != TargetType.sourceLibrary || ti.pack !is m_project.rootPackage || (ti.buildSettings.options & BuildOption.syntaxOnly),
+			enforce!NoTargetException(tt != TargetType.sourceLibrary || ti.pack !is m_project.rootPackage || (ti.buildSettings.options & BuildOption.syntaxOnly),
 				format("Main package must not have target type \"%s\". Cannot build.", tt));
 		}
 	}
