@@ -80,6 +80,33 @@ version "1.0.0"`, PackageFormat.sdl);
     assert(actualDir == BDir, actualDir.toNativeString());
 }
 
+// Test for https://github.com/dlang/dub/issues/1757
+// On Windows, `"C:\dir\"` arrives as `C:\dir"`, as the backslash escapes the quote.
+version (Windows) unittest
+{
+    const AddPathDir = TestDub.Paths.temp ~ "addpath/";
+    const BDir = AddPathDir ~ "b/";
+    scope dub = new TestDub((scope Filesystem root) {
+            root.writeFile(TestDub.ProjectPath ~ "dub.json",
+                `{ "name": "a", "dependencies": { "b": "~>1.0" } }`);
+            root.mkdir(BDir);
+            root.writeFile(BDir ~ "dub.json", `{"name": "b", "version": "1.0.0" }`);
+    });
+
+    const typed = AddPathDir.toNativeString();
+    assert(typed[$-1] == '\\', typed);
+    const received = typed[0 .. $-1] ~ '"';
+
+    dub.addSearchPath(received, dub.defaultPlacementLocation);
+    scope added = dub.newTest();
+    assert(added.packageManager.getPackage(PackageName("b"), Version("1.0.0")));
+
+    // The path has to be stored as typed, so that it can be removed without quotes
+    added.removeSearchPath(typed, added.defaultPlacementLocation);
+    scope removed = added.newTest();
+    assert(!removed.packageManager.getPackage(PackageName("b"), Version("1.0.0")));
+}
+
 // Check that SCM-only dependencies don't lead to a scan of the FS
 unittest
 {
