@@ -1020,6 +1020,7 @@ class Project {
 	/// Outputs a build description of the project, including its dependencies.
 	ProjectDescription describe(GeneratorSettings settings)
 	{
+		import dub.generators.generator : NoTargetException;
 		import dub.generators.targetdescription;
 
 		// store basic build parameters
@@ -1047,8 +1048,10 @@ class Project {
 				gen.generate(settings);
 				ret.targets = gen.targetDescriptions;
 				ret.targetLookup = gen.targetDescriptionLookup;
-			} catch (Exception e) {
+			} catch (NoTargetException e) {
 				logDiagnostic("Skipping targets description: %s", e.msg);
+			} catch (Exception e) {
+				logWarn("Skipping targets description: %s", e.msg);
 				logDebug("Full error: %s", e.toString().sanitize);
 			}
 		}
