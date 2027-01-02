@@ -18,7 +18,7 @@ import core.time : Duration;
 import std.algorithm : canFind, startsWith;
 import std.array : appender, array;
 import std.conv : to;
-import std.exception : enforce;
+import std.exception : assertThrown, enforce;
 import std.file;
 import std.format;
 import std.range;
@@ -183,6 +183,45 @@ void runCommands(in string[] commands, string[string] env, string workDir)
 version (Have_vibe_d_http)
 	public import vibe.http.common : HTTPStatusException;
 
+private bool s_offline;
+
+/// Enables or disables offline mode, as requested by `--offline` or `DUB_OFFLINE`.
+void setOfflineMode(bool enabled) @safe nothrow @nogc
+{
+	s_offline = enabled;
+}
+
+/// Returns whether network access is disabled.
+bool isOfflineMode() @safe nothrow @nogc
+{
+	return s_offline;
+}
+
+/// Thrown when a network operation is attempted in offline mode.
+class OfflineException : Exception {
+	this(string resource, string file = __FILE__, size_t line = __LINE__)
+	{
+		super("Cannot access %s: offline mode is enabled (--offline / DUB_OFFLINE)".format(resource), file, line);
+	}
+}
+
+/// Throws if network access is disabled.
+void enforceOnline(string resource)
+{
+	if (s_offline)
+		throw new OfflineException(resource);
+}
+
+unittest {
+	scope (exit) setOfflineMode(false);
+	setOfflineMode(true);
+	assert(isOfflineMode);
+	assertThrown!OfflineException(enforceOnline("https://example.com"));
+	setOfflineMode(false);
+	assert(!isOfflineMode);
+	enforceOnline("https://example.com");
+}
+
 /**
 	Downloads a file from the specified URL.
 
@@ -198,6 +237,7 @@ version (Have_vibe_d_http)
 */
 private void download(string url, string filename, uint timeout = 8)
 {
+	enforceOnline(url);
 	version(DubUseCurl) {
 		auto conn = HTTP();
 		setupHTTPClient(conn, timeout);
@@ -224,6 +264,7 @@ private void download(URL url, NativePath filename, uint timeout = 8)
 /// ditto
 private ubyte[] download(string url, uint timeout = 8)
 {
+	enforceOnline(url);
 	version(DubUseCurl) {
 		auto conn = HTTP();
 		setupHTTPClient(conn, timeout);

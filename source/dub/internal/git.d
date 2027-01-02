@@ -148,6 +148,8 @@ bool cloneRepository(string remote, string reference, string destination)
 	Pid command;
 
 	if (!exists(destination)) {
+		import dub.internal.utils : enforceOnline;
+		enforceOnline(remote);
 		string[] args = ["git", "clone", "--no-checkout"];
 		if (getLogLevel > LogLevel.diagnostic) args ~= "-q";
 

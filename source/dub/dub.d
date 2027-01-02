@@ -673,16 +673,20 @@ class Dub {
 						continue;
 				} else {
 					if (m_packageManager.getPackage(name, dep.version_)) continue;
+					OfflineException blocked;
 					foreach (ps; m_packageSuppliers) {
 						try {
 							auto versions = ps.getVersions(name);
 							if (versions.canFind!(v => dep.matches(v, VersionMatchMode.strict)))
 								continue next_pack;
-						} catch (Exception e) {
+						} catch (OfflineException e) { if (!blocked) blocked = e; }
+						catch (Exception e) {
 							logWarn("Error querying versions for %s, %s: %s", p, ps.description, e.msg);
 							logDebug("Full error: %s", e.toString().sanitize());
 						}
 					}
+					// Never silently replace a selection when a registry was unavailable.
+					if (blocked) throw blocked;
 				}
 
 				logWarn("Selected package %s %s doesn't exist. Using latest matching version instead.", p, dep);
@@ -1032,6 +1036,7 @@ class Dub {
 	{
 		Json pinfo;
 		PackageSupplier supplier;
+		OfflineException blocked;
 		foreach(ps; m_packageSuppliers){
 			try {
 				pinfo = ps.fetchPackageRecipe(name.base, range, (options & FetchOptions.usePrerelease) != 0);
@@ -1039,11 +1044,13 @@ class Dub {
 					continue;
 				supplier = ps;
 				break;
-			} catch(Exception e) {
+			} catch(OfflineException e) { if (!blocked) blocked = e; }
+			catch(Exception e) {
 				logWarn("Package %s not found for %s: %s", name, ps.description, e.msg);
 				logDebug("Full error: %s", e.toString().sanitize());
 			}
 		}
+		if (!supplier && blocked) throw blocked;
 		enforce(!pinfo.type.among(Json.Type.undefined, Json.Type.null_),
 			"No package %s was found matching the dependency %s"
 				.format(name, range));
@@ -1351,6 +1358,7 @@ class Dub {
 		foreach (ps; this.m_packageSuppliers) {
 			try
 				results ~= tuple(ps.description, ps.searchPackages(query));
+			catch (OfflineException e) throw e;
 			catch (Exception e) {
 				logWarn("Searching %s for '%s' failed: %s", ps.description, query, e.msg);
 			}
@@ -1369,12 +1377,15 @@ class Dub {
 	Version[] listPackageVersions(in PackageName name)
 	{
 		Version[] versions;
+		OfflineException blocked;
 		foreach (ps; this.m_packageSuppliers) {
 			try versions ~= ps.getVersions(name);
+			catch (OfflineException e) { if (!blocked) blocked = e; }
 			catch (Exception e) {
 				logWarn("Failed to get versions for package %s on provider %s: %s", name, ps.description, e.msg);
 			}
 		}
+		if (!versions.length && blocked) throw blocked;
 		return versions.sort().uniq.array;
 	}
 
@@ -1446,7 +1457,8 @@ class Dub {
 					depVers[dep] = VersionRange(ver);
 				else
 					depVers[dep] = VersionRange.fromString("~>" ~ ver.toString());
-			} catch (Exception e) {
+			} catch (OfflineException e) throw e;
+			catch (Exception e) {
 				notFound ~= dep;
 			}
 		}
@@ -1860,6 +1872,8 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 		foreach (p; m_dub.packageManager.getPackageIterator(pack.toString()))
 			versions ~= p.version_;
 
+		// A blocked registry must not discard cached versions or hide a later file registry.
+		OfflineException blocked;
 		foreach (ps; m_dub.m_packageSuppliers) {
 			try {
 				auto vers = ps.getVersions(pack);
@@ -1871,7 +1885,12 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 
 				versions ~= vers;
 				break;
-			} catch (Exception e) {
+			} catch (OfflineException e) {
+				// An explicit upgrade still needs a registry to check for newer versions.
+				if (m_options & UpgradeOptions.upgrade) throw e;
+				if (!blocked) blocked = e;
+			}
+			catch (Exception e) {
                     import std.algorithm : startsWith;
                     if (e.msg.startsWith("Failed to load curl")) {
                         logError("Failed to download from %s: %s", ps.description, e.msg);
@@ -1896,6 +1915,7 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 				return valid;
 			}).array;
 
+		if (!versions.length && blocked) throw blocked;
 		if (!versions.length) logDiagnostic("Nothing found for %s", pack);
 		else logDiagnostic("Return for %s: %s", pack, versions);
 
@@ -2049,6 +2069,7 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 
 		auto prerelease = (m_options & UpgradeOptions.preRelease) != 0;
 
+		OfflineException blocked;
 		foreach (ps; m_dub.m_packageSuppliers) {
 			if (name.base == name) {
 				try {
@@ -2060,7 +2081,8 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 					auto ret = new Package(recipe);
 					m_remotePackages[key] = ret;
 					return ret;
-				} catch (Exception e) {
+				} catch (OfflineException e) { if (!blocked) blocked = e; }
+				catch (Exception e) {
 					logDiagnostic("Metadata for %s %s could not be downloaded from %s: %s", name, vers, ps.description, e.msg);
 					logDebug("Full error: %s", e.toString().sanitize);
 				}
@@ -2077,13 +2099,15 @@ private class DependencyVersionResolver : DependencyResolver!(Dependency, Depend
 					}
 					m_remotePackages[key] = ret;
 					return ret;
-				} catch (Exception e) {
+				} catch (OfflineException e) throw e;
+				catch (Exception e) {
 					logDiagnostic("Package %s could not be downloaded from %s: %s", name.base, ps.description, e.msg);
 					logDebug("Full error: %s", e.toString().sanitize);
 				}
 			}
 		}
 
+		if (blocked) throw blocked;
 		m_remotePackages[key] = null;
 
 		logWarn("Package %s %s could not be loaded either locally, or from the configured package registries.", name, dep);
