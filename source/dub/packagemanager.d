@@ -536,7 +536,7 @@ class PackageManager {
 		import std.digest.sha : sha1Of;
 		import std.digest : toHexString;
 		auto remoteHash = toHexString(sha1Of(repo.remote));
-		auto cacheVersion = repo.ref_ ~ "-" ~ remoteHash;
+		string cacheVersion = (repo.ref_ ~ "-" ~ remoteHash).idup;
 		NativePath destination = this.getPackagePath(PlacementLocation.user, name, cacheVersion);
 
 		// Before doing a git clone, let's see if the package exists locally

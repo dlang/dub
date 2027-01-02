@@ -3505,6 +3505,11 @@ unittest
 	assert(UserPackageDesc.fromString("foo@>=1.0.1") == UserPackageDesc("foo", VersionRange.fromString(">=1.0.1")));
 	assert(UserPackageDesc.fromString("foo@~>1.0.1") == UserPackageDesc("foo", VersionRange.fromString("~>1.0.1")));
 	assert(UserPackageDesc.fromString("foo@<1.0.1") == UserPackageDesc("foo", VersionRange.fromString("<1.0.1")));
+
+	// Git branch selectors must not split SSH user information at `git@host`.
+	auto sshGitPackage = UserPackageDesc.fromString("git+ssh://git@host/path/repository.git@~feature");
+	assert(sshGitPackage.name == "git+ssh://git@host/path/repository.git");
+	assert(sshGitPackage.range == VersionRange.fromString("~feature"));
 }
 
 private ulong canFindVersionSplitter(string packageName)
