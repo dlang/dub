@@ -30,7 +30,7 @@ mkdir -p "$DUB_HOME"
 # Running a Git URL with a branch selector should check out and execute that branch.
 "$DUB" run "git+$work_dir/repository@~feature" \
     --root="$work_dir/project" --compiler="${DC:-dmd}" --skip-registry=all --force \
-    | grep -q '^feature branch
+    | grep -q '^feature branch$'
 
 # A different remote with the same package name and branch must not reuse the
 # first repository's cache entry.
@@ -51,9 +51,9 @@ git -C "$work_dir/repository-two" branch -M feature
 
 "$DUB" run "git+$work_dir/repository-two@~feature" \
     --root="$work_dir/project-two" --compiler="${DC:-dmd}" --skip-registry=all --force \
-    | grep -q '^second repository
+    | grep -q '^second repository$'
 
 # Re-run the first remote to ensure the second remote did not overwrite its cache.
 "$DUB" run "git+$work_dir/repository@~feature" \
     --root="$work_dir/project" --compiler="${DC:-dmd}" --skip-registry=all --force \
-    | grep -q '^feature branch
+    | grep -q '^feature branch$'
