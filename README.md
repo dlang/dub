@@ -34,6 +34,8 @@ The `dub` executable then just needs to be accessible from `PATH` and can be inv
 
 If you want to build for yourself, just install a D compiler such as [DMD](http://dlang.org/download.html) and libcurl development headers and run `./build.d`.
 
+Afterwards you optionally build the man pages by running `./bin/dub run :man-pages-generator -- man1`, and read them by running `man -M . dub build`.
+
 ### Arch Linux
 
 Install [DUB](https://archlinux.org/packages/extra/x86_64/dub/) from the `extra` repository with `sudo pacman -S dub`.
