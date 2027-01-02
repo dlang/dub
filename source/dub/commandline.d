@@ -1440,6 +1440,21 @@ abstract class PackageBuildCommand : Command {
 		}
 
 
+		// Allow "dub run git+URL@~branch" to run a package directly from Git.
+		if (udesc.name.startsWith("git+")) {
+			auto slash = udesc.name.lastIndexOf('/');
+			auto package_name = udesc.name[slash + 1 .. $];
+			if (package_name.endsWith(".git"))
+				package_name = package_name[0 .. $ - 4];
+			enforceUsage(package_name.length > 0,
+				"Could not determine package name from Git repository URL.");
+			auto repository = Repository(udesc.name, udesc.range.toString());
+			auto pack = dub.packageManager.loadSCMPackage(PackageName(package_name), repository);
+			enforce(pack !is null, "Failed to load package from Git repository '%s'.", udesc.name);
+			dub.loadPackage(pack);
+			return true;
+		}
+
 		bool from_cwd = udesc.name.length == 0 || udesc.name.startsWith(":");
 		// load package in root_path to enable searching for sub packages
 		if (loadCwdPackage(dub, from_cwd)) {
@@ -1609,7 +1624,7 @@ class BuildCommand : GenerateCommand {
 		if (free_args.length < 1 || this.baseSettings.single)
 			return super.execute(dub, free_args, app_args);
 
-		if (!m_nonInteractive)
+		if (!m_nonInteractive && !free_args[0].startsWith("git+"))
 		{
 			const packageParts = UserPackageDesc.fromString(free_args[0]);
 			if (auto rc = fetchMissingPackages(dub, packageParts))
@@ -3451,6 +3466,17 @@ private struct UserPackageDesc
 	 */
 	static UserPackageDesc fromString(string packageName)
 	{
+		// Git URLs use @~branch to select a branch. Match that suffix rather
+		// than the first @, which may be part of SSH user information (git@host).
+		if (packageName.startsWith("git+")) {
+			auto branchSeparator = packageName.lastIndexOf("@~");
+			if (branchSeparator >= 0) {
+				return UserPackageDesc(packageName[0 .. branchSeparator],
+					VersionRange.fromString(packageName[branchSeparator + 1 .. $]));
+			}
+			return UserPackageDesc(packageName);
+		}
+
 		// split <package>@<version-specifier>
 		auto parts = packageName.findSplit("@");
 		if (parts[1].empty) {
@@ -3479,6 +3505,11 @@ unittest
 	assert(UserPackageDesc.fromString("foo@>=1.0.1") == UserPackageDesc("foo", VersionRange.fromString(">=1.0.1")));
 	assert(UserPackageDesc.fromString("foo@~>1.0.1") == UserPackageDesc("foo", VersionRange.fromString("~>1.0.1")));
 	assert(UserPackageDesc.fromString("foo@<1.0.1") == UserPackageDesc("foo", VersionRange.fromString("<1.0.1")));
+
+	// Git branch selectors must not split SSH user information at `git@host`.
+	auto sshGitPackage = UserPackageDesc.fromString("git+ssh://git@host/path/repository.git@~feature");
+	assert(sshGitPackage.name == "git+ssh://git@host/path/repository.git");
+	assert(sshGitPackage.range == VersionRange.fromString("~feature"));
 }
 
 private ulong canFindVersionSplitter(string packageName)

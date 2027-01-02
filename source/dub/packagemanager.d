@@ -531,12 +531,18 @@ class PackageManager {
 		}
 
 		string gitReference = repo.ref_.chompPrefix("~");
-		NativePath destination = this.getPackagePath(PlacementLocation.user, name, repo.ref_);
+		// Include the remote in the cache identity: package names and refs alone
+		// are not sufficient to distinguish unrelated Git repositories.
+		import std.digest.sha : sha1Of;
+		import std.digest : toHexString;
+		auto remoteHash = toHexString(sha1Of(repo.remote));
+		string cacheVersion = (repo.ref_ ~ "-" ~ remoteHash).idup;
+		NativePath destination = this.getPackagePath(PlacementLocation.user, name, cacheVersion);
 
 		// Before doing a git clone, let's see if the package exists locally
 		if (this.fs.existsDirectory(destination)) {
 			bool isMatch(Package p) {
-				return p.name == name.toString() && p.basePackage.path == destination;
+				return p.basePackage.path == destination;
 			}
 
 			// It exists, check if we already loaded it.
@@ -559,7 +565,9 @@ class PackageManager {
 
 		Package p = this.load(destination);
 		if (p is null) return null;
-		return this.addPackagesAndResolveSubPackage(this.m_internal.fromPath, p, name);
+		// The recipe is authoritative; a repository's final URL component may
+		// not match the package name declared by its dub.json.
+		return this.addPackagesAndResolveSubPackage(this.m_internal.fromPath, p, PackageName(p.name));
 	}
 
 	/**
