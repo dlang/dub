@@ -415,36 +415,44 @@ class Package {
 		otherwise.
 	*/
 	void addBuildTypeSettings(ref BuildSettings settings, in BuildPlatform platform, string build_type)
-	const {
-		if (auto pbt = build_type in m_info.buildTypes) {
-			logDiagnostic("Using custom build type '%s'.", build_type);
-			pbt.getPlatformSettings(settings, platform, this.path);
-		} else {
-			with(BuildOption) switch (build_type) {
-				default: throw new Exception(format("Unknown build type for %s: '%s'", this.name, build_type));
-				case "plain": break;
-				case "debug": settings.addOptions(debugMode, debugInfo); break;
-				case "release": settings.addOptions(releaseMode, optimize, inline); break;
-				case "release-debug": settings.addOptions(releaseMode, optimize, inline, debugInfo); break;
-				case "release-nobounds": settings.addOptions(releaseMode, optimize, inline, noBoundsCheck); break;
-				case "unittest": settings.addOptions(unittests, debugMode, debugInfo); break;
-				case "docs": settings.addOptions(syntaxOnly, _docs); break;
-				case "ddox": settings.addOptions(syntaxOnly,  _ddox); break;
-				case "profile": settings.addOptions(profile, optimize, inline, debugInfo); break;
-				case "profile-gc": settings.addOptions(profileGC, debugInfo); break;
-				case "cov": settings.addOptions(coverage, debugInfo); break;
-				case "cov-ctfe": settings.addOptions(coverageCTFE, debugInfo); break;
-				case "unittest-cov": settings.addOptions(unittests, coverage, debugMode, debugInfo); break;
-				case "unittest-cov-ctfe": settings.addOptions(unittests, coverageCTFE, debugMode, debugInfo); break;
-				case "syntax": settings.addOptions(syntaxOnly); break;
-			}
-		}
+const {
+    auto pbt = build_type in m_info.buildTypes;
+    if (pbt !is null) {
+        logDiagnostic("Using custom build type '%s'.", build_type);
+        pbt.getPlatformSettings(settings, platform, this.path);
+    }
 
-		// Add environment DFLAGS last so that user specified values are not overriden by us.
-		import std.process : environment;
-		string dflags = environment.get("DFLAGS", "");
-		settings.addDFlags(dflags.split());
-	}
+    if (pbt is null || (pbt.buildOptions.length == 0
+            && !(settings.requirements & BuildRequirement.noDefaultFlags)))
+    {
+        with(BuildOption) switch (build_type) {
+            default:
+                if (pbt is null)
+                    throw new Exception(format("Unknown build type for %s: '%s'", this.name, build_type));
+                break;
+            case "plain": break;
+            case "debug": settings.addOptions(debugMode, debugInfo); break;
+            case "release": settings.addOptions(releaseMode, optimize, inline); break;
+            case "release-debug": settings.addOptions(releaseMode, optimize, inline, debugInfo); break;
+            case "release-nobounds": settings.addOptions(releaseMode, optimize, inline, noBoundsCheck); break;
+            case "unittest": settings.addOptions(unittests, debugMode, debugInfo); break;
+            case "docs": settings.addOptions(syntaxOnly, _docs); break;
+            case "ddox": settings.addOptions(syntaxOnly, _ddox); break;
+            case "profile": settings.addOptions(profile, optimize, inline, debugInfo); break;
+            case "profile-gc": settings.addOptions(profileGC, debugInfo); break;
+            case "cov": settings.addOptions(coverage, debugInfo); break;
+            case "cov-ctfe": settings.addOptions(coverageCTFE, debugInfo); break;
+            case "unittest-cov": settings.addOptions(unittests, coverage, debugMode, debugInfo); break;
+            case "unittest-cov-ctfe": settings.addOptions(unittests, coverageCTFE, debugMode, debugInfo); break;
+            case "syntax": settings.addOptions(syntaxOnly); break;
+        }
+    }
+
+    // Add environment DFLAGS last so that user specified values are not overridden by us.
+    import std.process : environment;
+    string dflags = environment.get("DFLAGS", "");
+    settings.addDFlags(dflags.split());
+}
 
 	/** Returns the selected configuration for a certain dependency.
 
