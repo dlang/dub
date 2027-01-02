@@ -2471,6 +2471,9 @@ class FetchCommand : FetchRemoveCommand {
 			assert(pkg !is null, "dub.fetch returned a null Package");
 			return pkg is fspkg ? FetchStatus.Present : FetchStatus.Fetched;
 		} catch (Exception e) {
+			// A compatible cached version can satisfy a range if all lookups were blocked.
+			if (fspkg !is null && cast(OfflineException) e)
+				return FetchStatus.Present;
 			logError("Fetching %s failed: %s", udesc, e.msg);
 			return FetchStatus.Failed;
 		}
