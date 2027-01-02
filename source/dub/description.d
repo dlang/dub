@@ -11,7 +11,15 @@ import dub.compilers.buildsettings;
 import dub.dependency;
 import dub.internal.vibecompat.data.serialization;
 
-
+/**
+	Describes a locally substituted dependency.
+*/
+struct LocalOverrideDescription {
+	string name; /// Name of the dependency package
+	string requested; /// Requested version or spec
+	string path; /// Resolved local path
+	string source; /// Mechanism: "add-local", "add-path", "selections-path", "recipe-path", or "override"
+}
 /**
 	Describes a complete project for use in IDEs or build tools.
 
@@ -27,6 +35,7 @@ struct ProjectDescription {
 	string[] platform; /// Platform constants for the selected platform (e.g. `["posix", "osx"]`)
 	PackageDescription[] packages; /// All packages in the dependency tree
 	TargetDescription[] targets; /// Build targets
+	LocalOverrideDescription[] localOverrides; /// Locally substituted dependencies
 	@ignore size_t[string] targetLookup; /// Target index by package name name
 
 	/// Targets by name
